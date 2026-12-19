@@ -1,11 +1,14 @@
 --[[
-    =====================================================
-    NPHU MOBILE MENU - FIXED ALL FEATURES
-    - Aimbot Camera 360 + Silent Aim 100%
-    - ESP (Level 700-750) Box + Skeleton + Island
+    ==========================================================
+    NPHU ALL-IN-ONE | Projeto Remasterizado / Blox Fruits
+    Mobile Delta Executor
+    ==========================================================
+    - Aimbot Camera 360° + Silent Aim 100% (Lv 750)
+    - ESP Box + Skeleton + Name + Level + Island (Lv 700-750)
     - Teleport Island List
-    - Auto Farm (Melee/Sword/Fruit)
-    =====================================================
+    - Auto Farm: Melee / Sword / Fruit
+    - Auto Collect Fruit / Chest / Quest
+    - Speed / Jump / Anti AFK
 --]]
 
 local Players = game:GetService("Players")
@@ -24,8 +27,8 @@ local CONFIG = {
     AimFOV = 360,
     AimSmooth = 0.2,
     AimPart = "Head",
-    AimMinLevel = 750,
-    AimMaxLevel = 750,
+    AimMin = 750,
+    AimMax = 750,
 
     ESP = false,
     ESPBox = true,
@@ -38,11 +41,16 @@ local CONFIG = {
     FarmRange = 30,
     FarmDelay = 0.5,
 
+    AutoFruit = false,
+    AutoChest = false,
+    AutoQuest = false,
+
     SpeedMul = 1,
     JumpBoost = false,
+    AntiAFK = true,
 }
 
--- ==================== SAFE HELPERS ====================
+-- ==================== HELPERS ====================
 local function getLevel(p)
     local ls = p:FindFirstChild("leaderstats")
     if not ls then return 0 end
@@ -61,7 +69,7 @@ local function getAlivePlayers()
     return t
 end
 
-local function getFilteredPlayers(minL, maxL)
+local function getFiltered(minL, maxL)
     local t = {}
     for _, p in ipairs(getAlivePlayers()) do
         local l = getLevel(p)
@@ -70,7 +78,7 @@ local function getFilteredPlayers(minL, maxL)
     return t
 end
 
--- Cập nhật cache đảo mỗi 5 giây để tránh lag
+-- Cache đảo (tránh lag)
 local islandCache = {}
 local function refreshIslandCache()
     local temp, seen = {}, {}
@@ -126,7 +134,7 @@ local function teleportToPos(pos)
 end
 
 -- ==================== REMOTES ====================
-local attackRemote, fruitRemote, swordRemote
+local attackRemote, fruitRemote, swordRemote, questRemote, chestRemote
 task.spawn(function()
     for _, v in ipairs(ReplicatedStorage:GetDescendants()) do
         if v:IsA("RemoteEvent") then
@@ -137,49 +145,49 @@ task.spawn(function()
                 fruitRemote = v
             elseif not swordRemote and (n:find("sword") or n:find("melee") or n:find("slash")) then
                 swordRemote = v
+            elseif not questRemote and (n:find("quest") or n:find("mission")) then
+                questRemote = v
+            elseif not chestRemote and (n:find("chest") or n:find("box") or n:find("treasure")) then
+                chestRemote = v
             end
         end
     end
 end)
 
 -- ==================== AIMBOT & SILENT AIM ====================
-local aimTarget = nil
 local function getAimTarget()
     local best, bestD = nil, math.huge
     local camPos = cam.CFrame.Position
-    for _, p in ipairs(getFilteredPlayers(CONFIG.AimMinLevel, CONFIG.AimMaxLevel)) do
-        local targetPart = p.Character:FindFirstChild(CONFIG.AimPart)
+    for _, p in ipairs(getFiltered(CONFIG.AimMin, CONFIG.AimMax)) do
+        local part = p.Character:FindFirstChild(CONFIG.AimPart)
             or p.Character:FindFirstChild("Head")
             or p.Character:FindFirstChild("HumanoidRootPart")
-        if targetPart then
-            local d = (targetPart.Position - camPos).Magnitude
-            if d < bestD then bestD = d; best = targetPart end
+        if part then
+            local d = (part.Position - camPos).Magnitude
+            if d < bestD then bestD = d; best = part end
         end
     end
     return best
 end
 
--- Aimbot camera
 RunService.RenderStepped:Connect(function()
     if not CONFIG.AimbotCamera then return end
     local target = getAimTarget()
     if not target then return end
-    aimTarget = target
     local camPos = cam.CFrame.Position
     local dir = (target.Position - camPos).Unit
     cam.CFrame = cam.CFrame:Lerp(CFrame.new(camPos, camPos + dir), CONFIG.AimSmooth)
 end)
 
--- Silent Aim 100%: Hook RemoteEvent FireServer để tự gửi tọa độ đầu đối thủ
-local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-    local method = getnamecallmethod()
-    if CONFIG.SilentAim and method == "FireServer" then
-        if self:IsA("RemoteEvent") then
+-- Silent Aim 100% qua hookmetamethod
+pcall(function()
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        if CONFIG.SilentAim and method == "FireServer" and self:IsA("RemoteEvent") then
             local args = {...}
             local target = getAimTarget()
             if target then
-                -- Thay thế Vector3 hoặc CFrame trong args bằng vị trí đầu mục tiêu
                 for i, arg in ipairs(args) do
                     if typeof(arg) == "Vector3" then
                         args[i] = target.Position
@@ -190,11 +198,11 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
                 return oldNamecall(self, table.unpack(args))
             end
         end
-    end
-    return oldNamecall(self, ...)
+        return oldNamecall(self, ...)
+    end)
 end)
 
--- Vòng FOV
+-- ==================== FOV CIRCLE ====================
 local function createFOV()
     local fovGui = Instance.new("ScreenGui")
     fovGui.Name = "ngphu_FOV"
@@ -317,15 +325,12 @@ local function updateESP(p)
     if not esp then return end
     local char = p.Character
     if not char then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
     local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hum or not hrp then return end
-
+    if not hrp then return end
     local lvl = getLevel(p)
     local island = getNearestIslandName()
     local myHRP = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
     local dist = myHRP and (hrp.Position - myHRP.Position).Magnitude or 0
-
     esp.nameL.Text = p.Name
     esp.infoL.Text = string.format("Lv %d | %s", lvl, island)
     esp.distL.Text = string.format("%d studs", math.floor(dist))
@@ -349,7 +354,7 @@ RunService.RenderStepped:Connect(function()
         local l = getLevel(p)
         if l < CONFIG.ESPMin or l > CONFIG.ESPMax or not p.Character then removeESP(p) end
     end
-    for _, p in ipairs(getFilteredPlayers(CONFIG.ESPMin, CONFIG.ESPMax)) do
+    for _, p in ipairs(getFiltered(CONFIG.ESPMin, CONFIG.ESPMax)) do
         if not espObjects[p] then createESP(p) end
         updateESP(p)
     end
@@ -398,6 +403,64 @@ task.spawn(function()
         elseif CONFIG.FarmMode == "Fruit" then
             if fruitRemote then pcall(function() fruitRemote:FireServer() end) end
             if attackRemote then pcall(function() attackRemote:FireServer() end) end
+        end
+    end
+end)
+
+-- ==================== AUTO COLLECT ====================
+task.spawn(function()
+    while true do
+        task.wait(2)
+        if CONFIG.AutoFruit then
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and (obj.Name:lower():find("fruit") or obj.Name:lower():find("trái")) then
+                    teleportToPos(obj.Position)
+                    print("Thu thập fruit:", obj.Name)
+                    task.wait(0.3)
+                end
+            end
+        end
+        if CONFIG.AutoChest then
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("Model") and (obj.Name:lower():find("chest") or obj.Name:lower():find("box")) then
+                    local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Handle")
+                    if root then
+                        teleportToPos(root.Position)
+                        if chestRemote then pcall(function() chestRemote:FireServer() end) end
+                        task.wait(0.5)
+                    end
+                end
+            end
+        end
+        if CONFIG.AutoQuest then
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("Model") and (obj.Name:lower():find("quest") or obj.Name:lower():find("npc")) then
+                    local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
+                    if root then
+                        teleportToPos(root.Position)
+                        if questRemote then pcall(function() questRemote:FireServer() end) end
+                        task.wait(1)
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ==================== SPEED / JUMP / ANTI AFK ====================
+task.spawn(function()
+    while true do
+        task.wait(1)
+        local char = lp.Character
+        if not char then continue end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.WalkSpeed = 16 * CONFIG.SpeedMul
+            if CONFIG.JumpBoost then hum.JumpPower = 100 end
+        end
+        if CONFIG.AntiAFK then
+            local vu = game:GetService("VirtualUser")
+            pcall(function() vu:CaptureController() ; vu:ClickButton2(Vector2.new()) end)
         end
     end
 end)
@@ -460,7 +523,7 @@ local function createGUI()
     title.Size = UDim2.new(0, 240, 1, 0)
     title.Position = UDim2.new(0, 15, 0, 0)
     title.BackgroundTransparency = 1
-    title.Text = "ngphu | Blox Fruits"
+    title.Text = "ngphu | Projeto Remaster"
     title.TextColor3 = Color3.fromRGB(255, 255, 255)
     title.TextScaled = true
     title.Font = Enum.Font.GothamBold
@@ -684,8 +747,8 @@ local function createGUI()
     -- Page Combat
     local combat = createPage("Combat")
     addSideItem("Combat")
-    makeToggle(combat, "Aimbot Camera", "Khóa camera vào mục tiêu 750", false, function(s) CONFIG.AimbotCamera = s end)
-    makeToggle(combat, "Silent Aim (100%)", "Tự động aim khi đánh (không xoay camera)", false, function(s) CONFIG.SilentAim = s end)
+    makeToggle(combat, "Aimbot Camera 360°", "Khóa camera vào mục tiêu 750", false, function(s) CONFIG.AimbotCamera = s end)
+    makeToggle(combat, "Silent Aim (100%)", "Tự động aim khi đánh, không xoay camera", false, function(s) CONFIG.SilentAim = s end)
     makeToggle(combat, "Target Head", "Aim vào đầu", true, function(s) CONFIG.AimPart = s and "Head" or "HumanoidRootPart" end)
 
     -- Page ESP
@@ -742,6 +805,9 @@ local function createGUI()
         CONFIG.FarmMode = modes[idx % #modes + 1]
         modeBtn.Text = "Mode: " .. CONFIG.FarmMode
     end)
+    makeToggle(farmPage, "Auto Fruit", "Tự thu thập trái", false, function(s) CONFIG.AutoFruit = s end)
+    makeToggle(farmPage, "Auto Chest", "Tự mở rương", false, function(s) CONFIG.AutoChest = s end)
+    makeToggle(farmPage, "Auto Quest", "Tự nhận nhiệm vụ", false, function(s) CONFIG.AutoQuest = s end)
 
     -- Page General
     local general = createPage("General")
@@ -754,16 +820,19 @@ local function createGUI()
             if h then h.JumpPower = s and 100 or 50 end
         end
     end)
+    makeToggle(general, "Anti AFK", "Chống bị kick AFK", true, function(s) CONFIG.AntiAFK = s end)
 
     -- Page Info
     local infoPage = createPage("Info")
     addSideItem("Info")
     local infoLbl = Instance.new("TextLabel")
-    infoLbl.Size = UDim2.new(1, 0, 0, 80)
+    infoLbl.Size = UDim2.new(1, 0, 0, 100)
     infoLbl.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
     infoLbl.Text = "Attack: " .. (attackRemote and attackRemote.Name or "nil") ..
         "\nFruit: " .. (fruitRemote and fruitRemote.Name or "nil") ..
-        "\nSword: " .. (swordRemote and swordRemote.Name or "nil")
+        "\nSword: " .. (swordRemote and swordRemote.Name or "nil") ..
+        "\nQuest: " .. (questRemote and questRemote.Name or "nil") ..
+        "\nChest: " .. (chestRemote and chestRemote.Name or "nil")
     infoLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
     infoLbl.TextScaled = true
     infoLbl.Font = Enum.Font.Gotham
@@ -778,4 +847,4 @@ end
 
 createGUI()
 
-print("=== MENU ngphu LOADED ===")
+print("=== NPHU ALL-IN-ONE LOADED ===")
