@@ -1,13 +1,17 @@
 --[[
+    ============================================
     MENU: ngphu
+    GitHub: c7fcww8vfh-hue/bloxpiece
     Thiết bị: Mobile (Delta Executor)
+    ============================================
     Tính năng:
-    - Aimbot 360 độ + vòng tròn FOV
-    - ESP Box + Skeleton + Tên + Level + Đảo + Khoảng cách (Level 700-750)
-    - Teleport tới đảo / người chơi
+    - Aimbot 360 độ + vòng FOV
+    - ESP Box + Skeleton + Tên + Level + Đảo (Lv 700-750)
+    - Teleport full đảo / player
     - Auto Farm: Melee / Sword / Fruit
 --]]
 
+-- ==================== SERVICES ====================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -15,16 +19,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local lp = Players.LocalPlayer
 
--- ==================== CẤU HÌNH ====================
+-- ==================== CONFIG ====================
 local CONFIG = {
-    -- Aimbot
     AimbotEnabled = true,
-    AimbotFOV = 360,              -- Vòng aim 360 độ
+    AimbotFOV = 360,
     AimbotSmoothness = 0.2,
     AimbotTargetLevelMin = 750,
     AimbotTargetLevelMax = 750,
 
-    -- ESP
     ESPEnabled = true,
     ESPLevelMin = 700,
     ESPLevelMax = 750,
@@ -32,14 +34,13 @@ local CONFIG = {
     ESPSkeletonColor = Color3.fromRGB(255, 0, 255),
     ESPNameColor = Color3.fromRGB(255, 255, 0),
 
-    -- Auto Farm
     AutoFarmEnabled = false,
-    AutoFarmMode = "Melee",       -- Melee / Sword / Fruit
+    AutoFarmMode = "Melee",
     AutoFarmRange = 30,
     AutoFarmDelay = 0.7,
 }
 
--- ==================== HÀM HỖ TRỢ ====================
+-- ==================== HELPERS ====================
 local function getPlayerLevel(player)
     local ls = player:FindFirstChild("leaderstats")
     if not ls then return 0 end
@@ -49,11 +50,11 @@ end
 
 local function getPlayerIsland(player)
     local char = player.Character
-    if not char then return "Không rõ" end
+    if not char then return "?" end
     local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return "Không rõ" end
+    if not hrp then return "?" end
     local pos = hrp.Position
-    local closest, closestDist = "Không rõ", math.huge
+    local closest, closestDist = "?", math.huge
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("Model") or obj:IsA("BasePart") then
             local n = obj.Name:lower()
@@ -100,8 +101,7 @@ local function getLevelFilteredPlayers(minLvl, maxLvl)
     return list
 end
 
--- ==================== AIMBOT 360 ĐỘ ====================
-local aimbotTarget = nil
+-- ==================== AIMBOT 360 ====================
 local function getClosestAimbotTarget()
     local char = lp.Character
     if not char then return nil end
@@ -109,7 +109,6 @@ local function getClosestAimbotTarget()
     if not hrp then return nil end
     local cam = Workspace.CurrentCamera
     local camPos = cam.CFrame.Position
-
     local best, bestDist = nil, math.huge
     for _, p in ipairs(getLevelFilteredPlayers(CONFIG.AimbotTargetLevelMin, CONFIG.AimbotTargetLevelMax)) do
         local target = p.Character:FindFirstChild("Head") or p.Character:FindFirstChild("HumanoidRootPart")
@@ -128,7 +127,6 @@ RunService.RenderStepped:Connect(function()
     if not CONFIG.AimbotEnabled then return end
     local target = getClosestAimbotTarget()
     if not target then return end
-    aimbotTarget = target
     local cam = Workspace.CurrentCamera
     local camPos = cam.CFrame.Position
     local dir = (target.Position - camPos).Unit
@@ -138,6 +136,7 @@ end)
 
 -- ==================== ESP ====================
 local espObjects = {}
+
 local function createESP(player)
     if espObjects[player] then return end
     local char = player.Character
@@ -149,7 +148,6 @@ local function createESP(player)
 
     local esp = {}
 
-    -- Box
     local box = Instance.new("BoxHandleAdornment")
     box.Name = "ESP_Box"
     box.Size = hrp.Size + Vector3.new(1, 1, 1)
@@ -161,7 +159,6 @@ local function createESP(player)
     box.Parent = hrp
     esp.box = box
 
-    -- Skeleton
     local lines = {}
     local function makeLine(a, b)
         local line = Instance.new("LineHandleAdornment")
@@ -192,7 +189,6 @@ local function createESP(player)
     end
     esp.lines = lines
 
-    -- Billboard
     local bg = Instance.new("BillboardGui")
     bg.Name = "ESP_Billboard"
     bg.Size = UDim2.new(0, 220, 0, 85)
@@ -422,7 +418,7 @@ task.spawn(function()
     end
 end)
 
--- ==================== MENU NPHU (MOBILE) ====================
+-- ==================== GUI MENU ngphu ====================
 local function createGUI()
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = "ngphu"
@@ -431,7 +427,6 @@ local function createGUI()
     screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     screenGui.Parent = lp:WaitForChild("PlayerGui")
 
-    -- Nút hiện/ẩn
     local toggleBtn = Instance.new("TextButton")
     toggleBtn.Size = UDim2.new(0, 90, 0, 34)
     toggleBtn.Position = UDim2.new(0, 10, 0, 70)
@@ -445,7 +440,6 @@ local function createGUI()
     toggleBtn.ZIndex = 100
     toggleBtn.Parent = screenGui
 
-    -- Frame chính
     local main = Instance.new("Frame")
     main.Name = "Main"
     main.Size = UDim2.new(0, 290, 0, 400)
@@ -458,7 +452,6 @@ local function createGUI()
     main.ZIndex = 20
     main.Parent = screenGui
 
-    -- Tiêu đề
     local titleBar = Instance.new("TextLabel")
     titleBar.Size = UDim2.new(1, 0, 0, 36)
     titleBar.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
@@ -471,7 +464,6 @@ local function createGUI()
     titleBar.ZIndex = 21
     titleBar.Parent = main
 
-    -- Thu nhỏ
     local minBtn = Instance.new("TextButton")
     minBtn.Size = UDim2.new(0, 36, 0, 36)
     minBtn.Position = UDim2.new(1, -36, 0, 0)
@@ -483,7 +475,6 @@ local function createGUI()
     minBtn.ZIndex = 22
     minBtn.Parent = titleBar
 
-    -- Scroll
     local scroll = Instance.new("ScrollingFrame")
     scroll.Size = UDim2.new(1, 0, 1, -36)
     scroll.Position = UDim2.new(0, 0, 0, 36)
@@ -508,7 +499,6 @@ local function createGUI()
     pad.PaddingBottom = UDim.new(0, 10)
     pad.Parent = scroll
 
-    -- Hàm tạo mục tiêu đề
     local function section(text)
         local lbl = Instance.new("TextLabel")
         lbl.Size = UDim2.new(1, 0, 0, 26)
@@ -522,7 +512,6 @@ local function createGUI()
         return lbl
     end
 
-    -- Hàm tạo nút cảm ứng
     local function button(text, callback)
         local btn = Instance.new("TextButton")
         btn.Size = UDim2.new(1, 0, 0, 40)
@@ -543,7 +532,6 @@ local function createGUI()
         return btn
     end
 
-    -- ===== TÍNH NĂNG =====
     section("AIMBOT 360°")
     local aimBtn = button("Aimbot: ON", function()
         CONFIG.AimbotEnabled = not CONFIG.AimbotEnabled
@@ -551,11 +539,7 @@ local function createGUI()
     end)
 
     local fovBtn = button("FOV: 360°", function()
-        if CONFIG.AimbotFOV == 360 then
-            CONFIG.AimbotFOV = 120
-        else
-            CONFIG.AimbotFOV = 360
-        end
+        CONFIG.AimbotFOV = CONFIG.AimbotFOV == 360 and 120 or 360
         fovBtn.Text = "FOV: " .. CONFIG.AimbotFOV .. "°"
     end)
 
@@ -617,7 +601,6 @@ local function createGUI()
     info.Active = true
     info.Parent = scroll
 
-    -- Ẩn/Hiện
     toggleBtn.MouseButton1Click:Connect(function()
         main.Visible = not main.Visible
     end)
@@ -625,7 +608,6 @@ local function createGUI()
         main.Visible = not main.Visible
     end)
 
-    -- Thu nhỏ
     local minimized = false
     local function toggleMin()
         minimized = not minimized
@@ -645,14 +627,13 @@ end
 
 createGUI()
 
--- ==================== VÒNG AIM 360° (HIỂN THỊ) ====================
-local cam = Workspace.CurrentCamera
+-- ==================== FOV CIRCLE 360 ====================
 local function createFOVCircle()
-    local fovCircle = Instance.new("ScreenGui")
-    fovCircle.Name = "ngphu_FOV"
-    fovCircle.ResetOnSpawn = false
-    fovCircle.IgnoreGuiInset = true
-    fovCircle.Parent = lp:WaitForChild("PlayerGui")
+    local fovGui = Instance.new("ScreenGui")
+    fovGui.Name = "ngphu_FOV"
+    fovGui.ResetOnSpawn = false
+    fovGui.IgnoreGuiInset = true
+    fovGui.Parent = lp:WaitForChild("PlayerGui")
 
     local circle = Instance.new("Frame")
     circle.Size = UDim2.new(0, 400, 0, 400)
@@ -661,7 +642,7 @@ local function createFOVCircle()
     circle.BorderSizePixel = 2
     circle.BorderColor3 = Color3.fromRGB(0, 255, 200)
     circle.ZIndex = 1
-    circle.Parent = fovCircle
+    circle.Parent = fovGui
 
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(1, 0)
