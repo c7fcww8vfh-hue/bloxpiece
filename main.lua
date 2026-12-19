@@ -1,14 +1,23 @@
 
--- PROJECT X v2.0
--- Mobile Client UI
--- Roblox Lua
+--[[
+    PROJECT X | REMASTER v3.0
+    Mobile UI + Player Visuals
+    Client-side Lua
+]]
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
 local LP = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
+
+local Settings = {
+    MinLevel = 700,
+    MaxLevel = 750,
+    BoxESP = false,
+    LineESP = false,
+    InfoESP = false,
+}
 
 local Islands = {
     "Pirate Starter Island",
@@ -29,112 +38,168 @@ local Islands = {
     "Jean-Luc Island"
 }
 
-local Enabled = {
-    BoxESP = false,
-    LineESP = false,
-    InfoESP = false
-}
+local old = game:GetService("CoreGui"):FindFirstChild("PROJECT_X")
+if old then old:Destroy() end
 
 local Gui = Instance.new("ScreenGui")
 Gui.Name = "PROJECT_X"
 Gui.ResetOnSpawn = false
-Gui.Parent = LP:WaitForChild("PlayerGui")
+Gui.Parent = game:GetService("CoreGui")
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(290, 400)
-Main.Position = UDim2.new(0.5, -145, 0.5, -200)
-Main.BackgroundColor3 = Color3.fromRGB(18, 19, 30)
-Main.Parent = Gui
+Main.Size = UDim2.fromOffset(310, 460)
+Main.Position = UDim2.new(0.5,-155,0.5,-230)
+Main.BackgroundColor3 = Color3.fromRGB(19,20,32)
+Main.BorderSizePixel = 0
 Main.Active = true
+Main.Parent = Gui
 
-Instance.new("UICorner", Main).CornerRadius =
-    UDim.new(0, 12)
+Instance.new("UICorner",Main).CornerRadius =
+    UDim.new(0,12)
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 45)
-Title.BackgroundColor3 = Color3.fromRGB(105, 65, 200)
+Title.Size = UDim2.new(1,0,0,50)
+Title.BackgroundColor3 = Color3.fromRGB(99,58,190)
 Title.Text = "PROJECT X | REMASTER"
 Title.TextColor3 = Color3.new(1,1,1)
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 15
+Title.TextSize = 16
 Title.Parent = Main
 
-local Mini = Instance.new("TextButton")
-Mini.Size = UDim2.fromOffset(38, 35)
-Mini.Position = UDim2.new(1, -43, 0, 5)
-Mini.Text = "-"
-Mini.Parent = Title
+local Min = Instance.new("TextButton")
+Min.Size = UDim2.fromOffset(38,38)
+Min.Position = UDim2.new(1,-43,0,6)
+Min.Text = "-"
+Min.TextSize = 22
+Min.Parent = Title
 
-local function Button(name, y, callback)
+local Body = Instance.new("Frame")
+Body.Size = UDim2.new(1,0,1,-50)
+Body.Position = UDim2.fromOffset(0,50)
+Body.BackgroundTransparency = 1
+Body.Parent = Main
+
+local function makeButton(name,y,callback)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -20, 0, 35)
-    b.Position = UDim2.fromOffset(10, y)
-    b.BackgroundColor3 = Color3.fromRGB(42, 43, 62)
+    b.Size = UDim2.new(1,-24,0,42)
+    b.Position = UDim2.fromOffset(12,y)
+    b.BackgroundColor3 = Color3.fromRGB(43,44,64)
     b.TextColor3 = Color3.new(1,1,1)
-    b.TextSize = 12
     b.Font = Enum.Font.GothamBold
-    b.Text = name .. " : OFF"
-    b.Parent = Main
+    b.TextSize = 13
+    b.Text = name.." : OFF"
+    b.Parent = Body
 
-    Instance.new("UICorner", b).CornerRadius =
-        UDim.new(0, 7)
+    Instance.new("UICorner",b).CornerRadius =
+        UDim.new(0,8)
 
-    local active = false
+    local state = false
 
-    b.MouseButton1Click:Connect(function()
-        active = not active
-        b.Text = name .. (active and " : ON" or " : OFF")
-        callback(active)
+    b.Activated:Connect(function()
+        state = not state
+        b.Text = name..(state and " : ON" or " : OFF")
+        callback(state)
     end)
+
+    return b
 end
 
-Button("BOX ESP", 60, function(v)
-    Enabled.BoxESP = v
+makeButton("BOX ESP",12,function(v)
+    Settings.BoxESP = v
 end)
 
-Button("LINE ESP", 102, function(v)
-    Enabled.LineESP = v
+makeButton("LINE ESP",62,function(v)
+    Settings.LineESP = v
 end)
 
-Button("PLAYER INFO", 144, function(v)
-    Enabled.InfoESP = v
+makeButton("PLAYER INFO",112,function(v)
+    Settings.InfoESP = v
 end)
+
+local Search = Instance.new("TextLabel")
+Search.Size = UDim2.new(1,-24,0,30)
+Search.Position = UDim2.fromOffset(12,166)
+Search.BackgroundTransparency = 1
+Search.Text = "ISLAND TELEPORT"
+Search.TextColor3 = Color3.fromRGB(190,160,255)
+Search.Font = Enum.Font.GothamBold
+Search.TextSize = 13
+Search.Parent = Body
 
 local Scroll = Instance.new("ScrollingFrame")
-Scroll.Size = UDim2.new(1, -20, 0, 170)
-Scroll.Position = UDim2.fromOffset(10, 190)
-Scroll.BackgroundColor3 = Color3.fromRGB(27, 28, 43)
+Scroll.Size = UDim2.new(1,-24,0,205)
+Scroll.Position = UDim2.fromOffset(12,200)
+Scroll.BackgroundColor3 = Color3.fromRGB(29,30,45)
+Scroll.BorderSizePixel = 0
 Scroll.ScrollBarThickness = 4
-Scroll.CanvasSize = UDim2.fromOffset(0, #Islands * 38)
-Scroll.Parent = Main
+Scroll.CanvasSize = UDim2.fromOffset(0,#Islands*40)
+Scroll.Parent = Body
 
 local Layout = Instance.new("UIListLayout")
-Layout.Padding = UDim.new(0, 3)
+Layout.Padding = UDim.new(0,3)
 Layout.Parent = Scroll
 
-for _, name in ipairs(Islands) do
+for _,island in ipairs(Islands) do
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -8, 0, 34)
-    b.BackgroundColor3 = Color3.fromRGB(43, 44, 62)
+    b.Size = UDim2.new(1,-6,0,37)
+    b.BackgroundColor3 = Color3.fromRGB(43,44,64)
     b.TextColor3 = Color3.new(1,1,1)
-    b.TextSize = 11
-    b.Text = name
+    b.Text = island
+    b.TextSize = 12
+    b.Font = Enum.Font.Gotham
     b.Parent = Scroll
 
-    b.MouseButton1Click:Connect(function()
-        warn("Selected island: " .. name)
-        -- Requires authorized island coordinates
-        -- and server teleport implementation.
+    b.Activated:Connect(function()
+        Search.Text = "SELECTED: "..island
+        -- Connect to an authorized server teleport
+        -- implementation in your own game.
     end)
 end
 
 local minimized = false
 
-Mini.MouseButton1Click:Connect(function()
+Min.Activated:Connect(function()
     minimized = not minimized
+    Body.Visible = not minimized
     Main.Size = minimized
-        and UDim2.fromOffset(290, 45)
-        or UDim2.fromOffset(290, 400)
+        and UDim2.fromOffset(310,50)
+        or UDim2.fromOffset(310,460)
+    Min.Text = minimized and "+" or "-"
 end)
 
-print("PROJECT X v2.0 loaded")
+-- Mobile-friendly dragging
+local dragging = false
+local dragStart, startPos
+
+Title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseMovement
+    ) then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end)
+
+print("PROJECT X v3.0 loaded")
