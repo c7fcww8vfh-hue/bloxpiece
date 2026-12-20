@@ -1,12 +1,15 @@
 --[[
     ========================================================
-    🛠️ NGPHU HUB V10 - ESP FULL ĐẢO + TÊN ĐẢO PLAYER
+    🛠️ NGPHU HUB V11 - PVP CHECK + AIM LOCK 100% + ESP FULL PLAYER
     ========================================================
-    - ESP full đảo all chỗ (ESP_MaxDistance = math.huge)
-    - ESP player kèm TÊN ĐẢO đang đứng (quét đa folder + fallback distance)
-    - ESP lift 1.5x, aim vào BOX ESP
-    - Nút nổi LOCK = bật/tắt Camera Lock 650-750
-    - FOV chỉnh bằng nút −30° / +30°
+    - Kiểm tra PvP: chỉ aim người đang bật PvP
+    - Chỉ aim trong phạm vi vòng FOV (mọi aim đều check)
+    - Aim Lock 0.35s: ấn chiêu là tự khóa hướng 100% dính
+    - Camera Lock trong FOV + check PvP
+    - ESP hộp full player (quét toàn bộ BasePart) + xương full
+    - Teleport chính xác (2 lần + Landed + zero velocity)
+    - ESP FULL ĐẢO all chỗ + tên đảo player
+    - Nút LOCK nổi + FOV chỉnh -30°/+30°
     ========================================================
 ]]
 
@@ -19,7 +22,7 @@ local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local Camera      = Workspace.CurrentCamera
 
-local VERSION = "V10"
+local VERSION = "V11"
 
 -- ========================================================
 -- CONFIG
@@ -33,7 +36,6 @@ local Config = {
     ShowIsland      = true,
     ShowFOVCircle   = true,
 
-    -- 🔥 ESP FULL ĐẢO ALL CHỖ - không giới hạn khoảng cách
     ESP_MaxDistance = math.huge,
 
     LevelFilter     = false,
@@ -49,6 +51,12 @@ local Config = {
     CameraLockMinLvl  = 650,
     CameraLockMaxLvl  = 750,
     CameraLockRange   = 5000,
+
+    -- 🔥 PVP CHECK
+    RequirePvP       = true,   -- chỉ aim người đang bật PvP
+
+    -- 🔥 AIM LOCK
+    AimLockDuration  = 0.35,   -- giữ khóa aim 0.35s sau khi bấm chiêu
 
     ESP_BoxScale  = 2.0,
     ESP_LiftScale = 1.5,
@@ -66,7 +74,7 @@ local Config = {
 }
 
 -- ========================================================
--- 🔥 ISLAND DATA (ĐƯA LÊN TRƯỚC ĐỂ DÙNG CHO CẢ TELEPORT + TÊN ĐẢO)
+-- ISLAND DATA
 -- ========================================================
 local Sea1Islands = {
     ["Pirate Starter Island"] = CFrame.new(979.8, 16.5, 1429.0),
@@ -108,7 +116,6 @@ local Sea3Islands = {
     ["Tiki Outpost"]   = CFrame.new(1500.0, 20.0, -12000.0),
 }
 
--- Gom tất cả đảo vào 1 bảng để dùng cho fallback distance
 local AllIslands = {}
 for name, cf in pairs(Sea1Islands) do AllIslands[name] = cf end
 for name, cf in pairs(Sea2Islands) do AllIslands[name] = cf end
@@ -261,7 +268,99 @@ local function getLevel(player)
 end
 
 -- ========================================================
--- 🔥 TÊN ĐẢO PLAYER ĐANG ĐỨNG (QUÉT ĐA FOLDER + FALLBACK DISTANCE)
+-- 🔥 PVP CHECK (CACHE 0.4s TRÁNH LAG)
+-- ========================================================
+local PVP_ATTR_NAMES = {
+    "PvP","pvp","PVP","InPvP","InPvp","PvPEnabled","pvpEnabled","Pvp","PVPEnabled","PvpEnabled"
+}
+
+local pvpCache = {}
+
+local function scanPvPValues(root)
+    if not root then return nil end
+    local ok, result = pcall(function()
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("ValueBase") then
+                local n = tostring(d.Name):lower()
+                if n:find("pvp") then
+                    if d:IsA("BoolValue") then
+                        return d.Value
+                    elseif d:IsA("StringValue") then
+                        local s = tostring(d.Value):lower()
+                        if s == "true" or s == "on" or s == "bật" then return true end
+                        if s == "false" or s == "off" or s == "tắt" then return false end
+                    elseif d:IsA("NumberValue") or d:IsA("IntValue") then
+                        return d.Value > 0
+                    end
+                end
+            elseif d:IsA("TextLabel") then
+                local txt = tostring(d.Text):lower()
+                if txt:find("pvp") then
+                    if txt:find("on") or txt:find("bật") or txt:find("true") then return true end
+                    if txt:find("off") or txt:find("tắt") or txt:find("false") then return false end
+                end
+            end
+        end
+        return nil
+    end)
+    if ok then return result end
+    return nil
+end
+
+local function isPlayerInPvP(player)
+    if not Config.RequirePvP then return true end
+    if not player then return false end
+    local now = os.clock()
+    local c = pvpCache[player]
+    if c and (now - c.time) < 0.4 then
+        return c.value
+    end
+
+    local result = nil
+
+    -- 1. Attributes player
+    for _, attr in ipairs(PVP_ATTR_NAMES) do
+        local v = player:GetAttribute(attr)
+        if type(v) == "boolean" then result = v; break end
+    end
+
+    -- 2. Attributes character
+    if result == nil then
+        local char = player.Character
+        if char then
+            for _, attr in ipairs(PVP_ATTR_NAMES) do
+                local v = char:GetAttribute(attr)
+                if type(v) == "boolean" then result = v; break end
+            end
+        end
+    end
+
+    -- 3. ValueBase trong player
+    if result == nil then
+        local v = scanPvPValues(player)
+        if v ~= nil then result = v end
+    end
+
+    -- 4. ValueBase trong character
+    if result == nil then
+        local char = player.Character
+        if char then
+            local v = scanPvPValues(char)
+            if v ~= nil then result = v end
+        end
+    end
+
+    -- 5. Fallback: không xác định → false (an toàn)
+    if result == nil then result = false end
+
+    pvpCache[player] = { value = result, time = now }
+    return result
+end
+
+Players.PlayerRemoving:Connect(function(p) pvpCache[p] = nil end)
+
+-- ========================================================
+-- 🔥 TÊN ĐẢO PLAYER ĐANG ĐỨNG
 -- ========================================================
 local ISLAND_FOLDERS = {"Islands", "Map", "World", "Regions", "Locations"}
 
@@ -313,36 +412,33 @@ local function getIslandName(player)
     local root = getRoot(player)
     if not root then return "" end
     local pos = root.Position
-
-    -- 1. Quét folder (Islands, Map, World, Regions, Locations)
     local name = getIslandNameByFolder(pos)
     if name then return name end
-
-    -- 2. Fallback: tính khoảng cách tới 45 đảo có sẵn
     name = getIslandNameByDistance(pos)
     if name then return name end
-
     return ""
 end
 
 -- ========================================================
--- ESP BOX (LIFT 1.5x + SCALE 2x + KHÔNG CLAMP)
+-- ESP BOX (FULL PLAYER - QUÉT MỌI BasePart)
 -- ========================================================
-local BODY_PARTS = {
-    "Head", "Torso", "UpperTorso", "LowerTorso",
-    "Left Arm", "Right Arm", "Left Leg", "Right Leg",
-    "LeftUpperArm", "LeftLowerArm", "LeftHand",
-    "RightUpperArm", "RightLowerArm", "RightHand",
-    "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-    "RightUpperLeg", "RightLowerLeg", "RightFoot",
-}
-
 local function getBodyCorners(char)
     local parts = {}
-    for _, n in ipairs(BODY_PARTS) do
-        local p = char:FindFirstChild(n)
-        if p and p:IsA("BasePart") then table.insert(parts, p) end
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency < 1 then
+            -- Loại trừ part trong Tool (vũ khí cầm tay)
+            local parent = d.Parent
+            local inTool = false
+            while parent and parent ~= char do
+                if parent:IsA("Tool") then inTool = true; break end
+                parent = parent.Parent
+            end
+            if not inTool then
+                table.insert(parts, d)
+            end
+        end
     end
+
     if #parts == 0 then
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
@@ -445,7 +541,7 @@ local function getESPCenter(player)
 end
 
 -- ========================================================
--- SKELETON
+-- SKELETON (XƯƠNG FULL)
 -- ========================================================
 local function getSkeletonPairs(char)
     local list = {}
@@ -462,12 +558,22 @@ local function getSkeletonPairs(char)
         add("Torso", "Left Arm"); add("Torso", "Right Arm")
         add("Torso", "Left Leg"); add("Torso", "Right Leg")
         add("Left Arm", "Left Leg"); add("Right Arm", "Right Leg")
+        -- Xương chéo full
+        add("Head", "Left Arm"); add("Head", "Right Arm")
+        add("Head", "Left Leg"); add("Head", "Right Leg")
+        add("Left Arm", "Right Arm")
+        add("Left Leg", "Right Leg")
     else
         add("Head", "UpperTorso"); add("UpperTorso", "LowerTorso")
         add("UpperTorso", "LeftUpperArm"); add("LeftUpperArm", "LeftLowerArm"); add("LeftLowerArm", "LeftHand")
         add("UpperTorso", "RightUpperArm"); add("RightUpperArm", "RightLowerArm"); add("RightLowerArm", "RightHand")
         add("LowerTorso", "LeftUpperLeg"); add("LeftUpperLeg", "LeftLowerLeg"); add("LeftLowerLeg", "LeftFoot")
         add("LowerTorso", "RightUpperLeg"); add("RightUpperLeg", "RightLowerLeg"); add("RightLowerLeg", "RightFoot")
+        -- Xương chéo full
+        add("Head", "LeftHand"); add("Head", "RightHand")
+        add("Head", "LeftFoot"); add("Head", "RightFoot")
+        add("LeftHand", "RightHand")
+        add("LeftFoot", "RightFoot")
     end
     return list
 end
@@ -577,7 +683,7 @@ local function removeESP(player)
 end
 
 -- ========================================================
--- RENDER LOOP ESP (🔥 FULL ĐẢO - KHÔNG LỌC KHOẢNG CÁCH)
+-- RENDER LOOP ESP
 -- ========================================================
 RunService.RenderStepped:Connect(function()
     updateFOVCircle()
@@ -610,8 +716,6 @@ RunService.RenderStepped:Connect(function()
             end
         end
 
-        -- 🔥 Không giới hạn khoảng cách: ESP_MaxDistance = math.huge -> tất cả đều hiện
-        -- (Nếu cần giới hạn sau này, chỉnh Config.ESP_MaxDistance)
         if visible and Config.ESP_MaxDistance < math.huge and myPos then
             local root = getRoot(player)
             if root and (root.Position - myPos).Magnitude > Config.ESP_MaxDistance then
@@ -646,7 +750,6 @@ RunService.RenderStepped:Connect(function()
             obj.nameLbl.Size = UDim2.new(0, w + 80, 0, 16)
             obj.nameLbl.Text = player.Name
 
-            -- 🔥 HIỂN THỊ LEVEL + TÊN ĐẢO PLAYER ĐANG ĐỨNG
             local lvlText = Config.ShowLevel and ("Lv." .. tostring(lvl)) or ""
             local islandText = Config.ShowIsland and getIslandName(player) or ""
             local info
@@ -712,8 +815,11 @@ end)
 Players.PlayerRemoving:Connect(removeESP)
 
 -- ========================================================
--- AIMBOT 360° (AIM VÀO TÂM BOX ESP)
+-- AIMBOT 360° + AIM LOCK
 -- ========================================================
+local aimLockTarget = nil
+local aimLockUntil  = 0
+
 local function findBestTarget360()
     local best, bestDist = nil, math.huge
     local myRoot = getRoot(LocalPlayer)
@@ -725,14 +831,19 @@ local function findBestTarget360()
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
             local aimPt = getESPCenter(p) or getAimPoint(p)
             if hum and hum.Health > 0 and aimPt then
-                local lvl = getLevel(p)
                 local passFilter = true
+                local lvl = getLevel(p)
                 if Config.LevelFilter then
                     passFilter = (lvl >= Config.MinLevel and lvl <= Config.MaxLevel)
+                end
+                -- 🔥 PVP CHECK
+                if passFilter and Config.RequirePvP then
+                    passFilter = isPlayerInPvP(p)
                 end
                 if passFilter then
                     local myPos = myRoot and myRoot.Position or camPos
                     local dist = (aimPt - myPos).Magnitude
+                    -- 🔥 chỉ trong FOV + trong range
                     if dist <= Config.AimbotRange and isInFOV(aimPt) then
                         local sp = Camera:WorldToViewportPoint(aimPt)
                         local screenDist = math.sqrt(
@@ -749,7 +860,7 @@ local function findBestTarget360()
     return best
 end
 
-local function snapAimToTarget(target)
+local function snapAimToTarget(target, lock)
     if not target then return nil end
     local myRoot = getRoot(LocalPlayer)
     local aimPt = getESPCenter(target) or getAimPoint(target)
@@ -759,6 +870,12 @@ local function snapAimToTarget(target)
     local flatPos = Vector3.new(aimPt.X, myRoot.Position.Y, aimPt.Z)
     myRoot.CFrame = CFrame.lookAt(myRoot.Position, flatPos)
     Camera.CFrame = savedCam
+
+    -- 🔥 AIM LOCK
+    if lock then
+        aimLockTarget = target
+        aimLockUntil  = os.clock() + Config.AimLockDuration
+    end
     return aimPt
 end
 
@@ -766,28 +883,38 @@ local function silentAimFire()
     if not Config.SilentAimEnabled then return end
     local target = findBestTarget360()
     if not target then
-        print("[NGPHU HUB] Không có target trong FOV")
+        print("[NGPHU HUB] Không có target trong FOV/PvP")
         return
     end
-    local aimPt = snapAimToTarget(target)
+    local aimPt = snapAimToTarget(target, true)
     if aimPt then
-        print(string.format("[NGPHU HUB ✅ AIM BOX] %s | Lv.%d | %s | %.1f studs",
+        print(string.format("[NGPHU HUB ✅ AIM] %s | Lv.%d | %s | %.1f studs",
             target.Name, getLevel(target), getIslandName(target),
             (aimPt - getRoot(LocalPlayer).Position).Magnitude))
     end
 end
 
+-- 🔥 Heartbeat: Aim Lock + Auto Aim
 RunService.Heartbeat:Connect(function()
+    -- 1. Aim Lock đang hoạt động
+    if os.clock() < aimLockUntil and aimLockTarget then
+        local char = aimLockTarget.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and isPlayerInPvP(aimLockTarget) then
+            snapAimToTarget(aimLockTarget, false)
+        else
+            aimLockTarget = nil
+        end
+    end
+    -- 2. Auto Aim 360
     if Config.AutoAim360 and Config.SilentAimEnabled then
         local target = findBestTarget360()
-        if target then
-            snapAimToTarget(target)
-        end
+        if target then snapAimToTarget(target, false) end
     end
 end)
 
 -- ========================================================
--- 🔥 CAMERA LOCK 650-750
+-- CAMERA LOCK 650-750 (TRONG FOV + CHECK PVP)
 -- ========================================================
 local function findClosestTargetForCamera()
     local best, bestDist = nil, math.huge
@@ -801,9 +928,13 @@ local function findClosestTargetForCamera()
             if hum and hum.Health > 0 and aimPt then
                 local lvl = getLevel(p)
                 if lvl >= Config.CameraLockMinLvl and lvl <= Config.CameraLockMaxLvl then
-                    local dist = (aimPt - myRoot.Position).Magnitude
-                    if dist <= Config.CameraLockRange and dist < bestDist then
-                        best, bestDist = p, dist
+                    -- 🔥 PVP CHECK
+                    if not Config.RequirePvP or isPlayerInPvP(p) then
+                        local dist = (aimPt - myRoot.Position).Magnitude
+                        -- 🔥 trong FOV + range
+                        if dist <= Config.CameraLockRange and isInFOV(aimPt) and dist < bestDist then
+                            best, bestDist = p, dist
+                        end
                     end
                 end
             end
@@ -825,7 +956,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ========================================================
--- HOOK __namecall
+-- HOOK __namecall (AIM LOCK KHI BẤM CHIÊU)
 -- ========================================================
 pcall(function()
     local oldNamecall
@@ -844,7 +975,7 @@ pcall(function()
                     or lower:find("weapon")
                     or lower:find("fruit") then
                         local target = findBestTarget360()
-                        if target then snapAimToTarget(target) end
+                        if target then snapAimToTarget(target, true) end
                     end
                 end
             end
@@ -853,13 +984,16 @@ pcall(function()
     end)
 end)
 
+-- ========================================================
+-- INPUT AIM
+-- ========================================================
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.UserInputType == Enum.UserInputType.Touch
     or input.UserInputType == Enum.UserInputType.MouseButton1 then
         if Config.SilentAimEnabled then
             local target = findBestTarget360()
-            if target then snapAimToTarget(target) end
+            if target then snapAimToTarget(target, true) end
         end
     end
     if input.KeyCode == Enum.KeyCode.E
@@ -879,7 +1013,7 @@ local function hookToolAim(tool)
         tool.Activated:Connect(function()
             if Config.SilentAimEnabled then
                 local target = findBestTarget360()
-                if target then snapAimToTarget(target) end
+                if target then snapAimToTarget(target, true) end
             end
         end)
     end
@@ -911,13 +1045,13 @@ local function hookGuiButtons()
             d.Activated:Connect(function()
                 if Config.SilentAimEnabled then
                     local target = findBestTarget360()
-                    if target then snapAimToTarget(target) end
+                    if target then snapAimToTarget(target, true) end
                 end
             end)
             d.MouseButton1Click:Connect(function()
                 if Config.SilentAimEnabled then
                     local target = findBestTarget360()
-                    if target then snapAimToTarget(target) end
+                    if target then snapAimToTarget(target, true) end
                 end
             end)
         end
@@ -1011,15 +1145,35 @@ end)
 hookAllTools()
 
 -- ========================================================
--- TELEPORT FUNCTIONS
+-- 🔥 TELEPORT CHÍNH XÁC
 -- ========================================================
 local function teleportCF(cf)
     local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if root then
-        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-        root.CFrame = cf + Vector3.new(0, 5, 0)
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum  = char:FindFirstChildOfClass("Humanoid")
+    if not root then return end
+
+    local targetCF = CFrame.new(cf.Position + Vector3.new(0, 5, 0))
+
+    -- Lần 1: zero velocity + teleport
+    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+    pcall(function() root.Velocity = Vector3.zero end)
+    root.CFrame = targetCF
+    if hum then
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Landed) end)
     end
+
+    -- Lần 2: sau 0.1s đảm bảo server nhận (chống anti-cheat)
+    task.delay(0.1, function()
+        local c = LocalPlayer.Character
+        local r = c and c:FindFirstChild("HumanoidRootPart")
+        if r then
+            pcall(function() r.AssemblyLinearVelocity = Vector3.zero end)
+            pcall(function() r.Velocity = Vector3.zero end)
+            r.CFrame = targetCF
+        end
+    end)
 end
 
 local function invokeSea(remoteName)
@@ -1354,7 +1508,7 @@ buildTPList()
 -- TOGGLES & BUTTONS
 -- ========================================================
 addToggle("📦 ESP",             Config.ESPEnabled,      function(v) Config.ESPEnabled = v end)
-addToggle("🧊 Box ESP (FULL ĐẢO ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
+addToggle("🧊 Box ESP (FULL PLAYER ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
 addToggle("🦴 Skeleton",        Config.SkeletonEnabled, function(v) Config.SkeletonEnabled = v end)
 addToggle("📏 Snapline",        Config.LineEnabled,     function(v) Config.LineEnabled = v end)
 addToggle("🏷️ Level + Tên Đảo", Config.ShowLevel,       function(v) Config.ShowLevel = v end)
@@ -1363,6 +1517,11 @@ addToggle("🔢 Lọc theo Level",   Config.LevelFilter,     function(v) Config.
 addToggle("⭕ FOV Circle",       Config.ShowFOVCircle,   function(v) Config.ShowFOVCircle = v end)
 addToggle("🎯 Silent Aim (Touch/E/Z/X/C/V/F)", Config.SilentAimEnabled, function(v) Config.SilentAimEnabled = v end)
 addToggle("🤖 AUTO AIM 360°",   Config.AutoAim360,      function(v) Config.AutoAim360 = v end)
+addToggle("🛡️ YÊU CẦU PVP (chỉ aim người bật PvP)", Config.RequirePvP, function(v)
+    Config.RequirePvP = v
+    pvpCache = {}
+    print("[NGPHU HUB] RequirePvP:", v and "BẬT" or "TẮT")
+end)
 addToggle("📷 CAMERA LOCK (650-750)", Config.CameraLockEnabled, function(v)
     Config.CameraLockEnabled = v
     updateCamLockBtn()
@@ -1431,9 +1590,9 @@ FOVPlus.MouseButton1Click:Connect(function()
 end)
 
 local HintLbl = Instance.new("TextLabel")
-HintLbl.Size = UDim2.new(1, -8, 0, 66)
+HintLbl.Size = UDim2.new(1, -8, 0, 78)
 HintLbl.BackgroundTransparency = 1
-HintLbl.Text = "💡 ESP FULL ĐẢO: hiện tất cả player mọi khoảng cách, kèm TÊN ĐẢO.\n📷 Nút LOCK nổi = bật/tắt Camera Lock 650-750.\n⭕ Chỉnh kích cỡ vòng AIM bằng −30° / +30°."
+HintLbl.Text = "💡 ESP FULL PLAYER: hộp bao cả mũ/cánh, xương full chéo.\n🛡️ PVP: chỉ aim người đang bật PvP (tắt nếu cần aim tất cả).\n🎯 Ấn chiêu là tự khóa hướng 0.35s (100% dính).\n📷 Nút LOCK nổi = bật/tắt Camera Lock 650-750."
 HintLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
 HintLbl.TextSize = 11
 HintLbl.Font = Enum.Font.Gotham
@@ -1537,4 +1696,4 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP FULL ĐẢO + Tên Đảo Player + Camera Lock")
+print("✅ NGPHU HUB " .. VERSION .. " đã load! PVP check + Aim Lock 100% + ESP FULL PLAYER")
