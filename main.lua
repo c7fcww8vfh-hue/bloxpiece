@@ -1,12 +1,12 @@
 --[[
     ========================================================
-    🛠️ NGPHU HUB V9 - ESP LIFT 1.5x + AIM VÀO BOX + CAMERA LOCK TOGGLE
+    🛠️ NGPHU HUB V10 - ESP FULL ĐẢO + TÊN ĐẢO PLAYER
     ========================================================
-    - ESP dịch lên 1.5x chiều cao nhân vật (khớp đỉnh đầu)
-    - Aimbot aim NGAY VÀO TÂM BOX ESP
-    - Nút hotkey ⚡ đổi thành nút bật/tắt CAMERA LOCK (650-750)
-    - FOV Circle chỉnh được kích cỡ (-30° / +30°)
-    - Tên menu hiển thị phiên bản V9
+    - ESP full đảo all chỗ (ESP_MaxDistance = math.huge)
+    - ESP player kèm TÊN ĐẢO đang đứng (quét đa folder + fallback distance)
+    - ESP lift 1.5x, aim vào BOX ESP
+    - Nút nổi LOCK = bật/tắt Camera Lock 650-750
+    - FOV chỉnh bằng nút −30° / +30°
     ========================================================
 ]]
 
@@ -19,7 +19,7 @@ local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local Camera      = Workspace.CurrentCamera
 
-local VERSION = "V9"
+local VERSION = "V10"
 
 -- ========================================================
 -- CONFIG
@@ -33,6 +33,9 @@ local Config = {
     ShowIsland      = true,
     ShowFOVCircle   = true,
 
+    -- 🔥 ESP FULL ĐẢO ALL CHỖ - không giới hạn khoảng cách
+    ESP_MaxDistance = math.huge,
+
     LevelFilter     = false,
     MinLevel        = 1,
     MaxLevel        = 9999,
@@ -42,15 +45,13 @@ local Config = {
     AimbotFOV        = 360,
     AimbotRange      = 2500,
 
-    -- 🔥 CAMERA LOCK
     CameraLockEnabled = true,
     CameraLockMinLvl  = 650,
     CameraLockMaxLvl  = 750,
     CameraLockRange   = 5000,
 
-    -- 🔥 ESP
-    ESP_BoxScale  = 2.0,   -- scale box 2x
-    ESP_LiftScale = 1.5,   -- 🔥 DỊCH LÊN 1.5x CHIỀU CAO
+    ESP_BoxScale  = 2.0,
+    ESP_LiftScale = 1.5,
 
     NoCooldownEnabled = false,
 
@@ -62,6 +63,61 @@ local Config = {
     ColorFOV      = Color3.fromRGB(255, 60, 60),
 
     IslandsFolder = "Islands",
+}
+
+-- ========================================================
+-- 🔥 ISLAND DATA (ĐƯA LÊN TRƯỚC ĐỂ DÙNG CHO CẢ TELEPORT + TÊN ĐẢO)
+-- ========================================================
+local Sea1Islands = {
+    ["Pirate Starter Island"] = CFrame.new(979.8, 16.5, 1429.0),
+    ["Marine Starter Island"] = CFrame.new(-2566.4, 6.9, 2045.3),
+    ["Jungle"]                = CFrame.new(-1612.8, 36.9, 149.1),
+    ["Pirate Village"]        = CFrame.new(-1181.3, 4.8, 3803.5),
+    ["Desert"]                = CFrame.new(-1404.4, 45.5, 4775.5),
+    ["Frozen Village"]        = CFrame.new(1154.7, 76.2, -1319.9),
+    ["Marine Fortress"]       = CFrame.new(-5041.9, 47.2, -8076.6),
+    ["Skylands"]              = CFrame.new(-4619.5, 199.1, -1941.2),
+    ["Prison"]                = CFrame.new(4899.2, 22.7, 2610.5),
+    ["Colosseum"]             = CFrame.new(-1417.4, 212.4, -2885.3),
+    ["Magma Village"]         = CFrame.new(-5215.6, 33.2, -4473.8),
+    ["Underwater City"]       = CFrame.new(6098.2, -1439.5, -1682.5),
+    ["Upper Skylands"]        = CFrame.new(-4619.5, 400.0, -1941.2),
+    ["Fountain City"]         = CFrame.new(5242.0, 35.2, 4045.3),
+    ["Middle Town"]           = CFrame.new(-690.3, 15.1, 1582.2),
+}
+
+local Sea2Islands = {
+    ["Kingdom of Rose"]= CFrame.new(-2035.8, 51.2, -6329.1),
+    ["Green Zone"]     = CFrame.new(-2441.3, 63.4, -7073.2),
+    ["Graveyard"]      = CFrame.new(-3187.0, 24.9, -10062.0),
+    ["Snow Mountain"]  = CFrame.new(2247.7, 62.5, -7370.4),
+    ["Hot and Cold"]   = CFrame.new(2800.0, 40.0, -5900.0),
+    ["Cursed Ship"]    = CFrame.new(922.5, 125.3, -14191.0),
+    ["Ice Castle"]     = CFrame.new(2814.2, 80.7, -9632.7),
+    ["Forgotten Island"]=CFrame.new(-3086.2, 0.5, -6800.0),
+}
+
+local Sea3Islands = {
+    ["Port Town"]      = CFrame.new(-275.5, 17.3, 3403.5),
+    ["Hydra Island"]   = CFrame.new(5822.0, 20.0, 3708.0),
+    ["Great Tree"]     = CFrame.new(2370.0, 40.0, 2810.0),
+    ["Floating Turtle"]= CFrame.new(-7998.0, 50.0, 4700.0),
+    ["Castle on Sea"]  = CFrame.new(6098.0, 20.0, -2225.0),
+    ["Haunted Castle"] = CFrame.new(-9512.0, 60.0, 6100.0),
+    ["Sea of Treats"]  = CFrame.new(-1300.0, 20.0, -12000.0),
+    ["Tiki Outpost"]   = CFrame.new(1500.0, 20.0, -12000.0),
+}
+
+-- Gom tất cả đảo vào 1 bảng để dùng cho fallback distance
+local AllIslands = {}
+for name, cf in pairs(Sea1Islands) do AllIslands[name] = cf end
+for name, cf in pairs(Sea2Islands) do AllIslands[name] = cf end
+for name, cf in pairs(Sea3Islands) do AllIslands[name] = cf end
+
+local SeaRemotes = {
+    ["🚢 Đi Sea 1 (Main)"]      = "TravelMain",
+    ["🚢 Đi Sea 2 (Dressrosa)"] = "TravelDressrosa",
+    ["🚢 Đi Sea 3 (Zou)"]       = "TravelZou",
 }
 
 -- ========================================================
@@ -205,6 +261,71 @@ local function getLevel(player)
 end
 
 -- ========================================================
+-- 🔥 TÊN ĐẢO PLAYER ĐANG ĐỨNG (QUÉT ĐA FOLDER + FALLBACK DISTANCE)
+-- ========================================================
+local ISLAND_FOLDERS = {"Islands", "Map", "World", "Regions", "Locations"}
+
+local function getIslandNameByFolder(pos)
+    for _, folderName in ipairs(ISLAND_FOLDERS) do
+        local folder = Workspace:FindFirstChild(folderName)
+        if folder then
+            for _, island in ipairs(folder:GetChildren()) do
+                local ok, name = pcall(function()
+                    if island:IsA("BasePart") then
+                        local lp = island.CFrame:PointToObjectSpace(pos)
+                        local half = island.Size / 2
+                        if math.abs(lp.X) <= half.X + 30
+                        and math.abs(lp.Y) <= half.Y + 40
+                        and math.abs(lp.Z) <= half.Z + 30 then
+                            return island.Name
+                        end
+                    elseif island:IsA("Model") then
+                        local cf, size = island:GetBoundingBox()
+                        local lp = cf:PointToObjectSpace(pos)
+                        local half = size / 2
+                        if math.abs(lp.X) <= half.X + 30
+                        and math.abs(lp.Y) <= half.Y + 40
+                        and math.abs(lp.Z) <= half.Z + 30 then
+                            return island.Name
+                        end
+                    end
+                end)
+                if ok and name then return name end
+            end
+        end
+    end
+    return nil
+end
+
+local function getIslandNameByDistance(pos)
+    local bestName, bestDist = nil, math.huge
+    for name, cf in pairs(AllIslands) do
+        local d = (pos - cf.Position).Magnitude
+        if d < bestDist and d < 400 then
+            bestName, bestDist = name, d
+        end
+    end
+    return bestName
+end
+
+local function getIslandName(player)
+    if not Config.ShowIsland then return "" end
+    local root = getRoot(player)
+    if not root then return "" end
+    local pos = root.Position
+
+    -- 1. Quét folder (Islands, Map, World, Regions, Locations)
+    local name = getIslandNameByFolder(pos)
+    if name then return name end
+
+    -- 2. Fallback: tính khoảng cách tới 45 đảo có sẵn
+    name = getIslandNameByDistance(pos)
+    if name then return name end
+
+    return ""
+end
+
+-- ========================================================
 -- ESP BOX (LIFT 1.5x + SCALE 2x + KHÔNG CLAMP)
 -- ========================================================
 local BODY_PARTS = {
@@ -294,7 +415,6 @@ local function projectBodyBox(char)
     local cx = (minX + maxX) / 2
     local cy = (minY + maxY) / 2
 
-    -- Scale box 2x
     local newW = rawW * Config.ESP_BoxScale
     local newH = rawH * Config.ESP_BoxScale
     minX = cx - newW / 2
@@ -302,7 +422,6 @@ local function projectBodyBox(char)
     minY = cy - newH / 2
     maxY = cy + newH / 2
 
-    -- 🔥 LIFT 1.5x chiều cao nhân vật
     local lift = rawH * Config.ESP_LiftScale
     minY = minY - lift
     maxY = maxY - lift
@@ -311,7 +430,6 @@ local function projectBodyBox(char)
     return minX, minY, maxX, maxY
 end
 
--- 🔥 Lấy TÂM BOX ESP làm điểm aim (thay vì aim vào thân)
 local function getESPCenter(player)
     local char = player.Character
     if not char then return nil end
@@ -319,9 +437,10 @@ local function getESPCenter(player)
     if not minX then return nil end
     local boxCX = (minX + maxX) / 2
     local boxCY = (minY + maxY) / 2
-    -- Chuyển 2D screen center -> 3D world position (điểm gần camera nhất trong vùng đó)
     local ray = Camera:ViewportPointToRay(boxCX, boxCY)
-    local aimDepth = (getAimPoint(player) - Camera.CFrame.Position).Magnitude
+    local basePt = getAimPoint(player)
+    if not basePt then return nil end
+    local aimDepth = (basePt - Camera.CFrame.Position).Magnitude
     return ray.Origin + ray.Direction * aimDepth
 end
 
@@ -379,43 +498,6 @@ local function isInFOV(targetPos)
     local dot = math.clamp(camCF.LookVector:Dot(dir), -1, 1)
     local angleDeg = math.deg(math.acos(dot))
     return angleDeg <= Config.AimbotFOV / 2
-end
-
--- ========================================================
--- ISLAND NAME
--- ========================================================
-local function getIslandName(player)
-    if not Config.ShowIsland then return "" end
-    local root = getRoot(player)
-    if not root then return "" end
-
-    local folder = Workspace:FindFirstChild(Config.IslandsFolder)
-    if folder then
-        for _, island in ipairs(folder:GetChildren()) do
-            local ok, name = pcall(function()
-                if island:IsA("BasePart") then
-                    local lp = island.CFrame:PointToObjectSpace(root.Position)
-                    local half = island.Size / 2
-                    if math.abs(lp.X) <= half.X + 25
-                    and math.abs(lp.Y) <= half.Y + 35
-                    and math.abs(lp.Z) <= half.Z + 25 then
-                        return island.Name
-                    end
-                elseif island:IsA("Model") then
-                    local cf, size = island:GetBoundingBox()
-                    local lp = cf:PointToObjectSpace(root.Position)
-                    local half = size / 2
-                    if math.abs(lp.X) <= half.X + 25
-                    and math.abs(lp.Y) <= half.Y + 35
-                    and math.abs(lp.Z) <= half.Z + 25 then
-                        return island.Name
-                    end
-                end
-            end)
-            if ok and name then return name end
-        end
-    end
-    return ""
 end
 
 -- ========================================================
@@ -495,12 +577,14 @@ local function removeESP(player)
 end
 
 -- ========================================================
--- RENDER LOOP ESP
+-- RENDER LOOP ESP (🔥 FULL ĐẢO - KHÔNG LỌC KHOẢNG CÁCH)
 -- ========================================================
 RunService.RenderStepped:Connect(function()
     updateFOVCircle()
     local vp = Camera.ViewportSize
     local cx, cy = vp.X / 2, vp.Y / 2
+    local myRoot = getRoot(LocalPlayer)
+    local myPos = myRoot and myRoot.Position
 
     for _, player in ipairs(Players:GetPlayers()) do
         local obj = ESPObjects[player]
@@ -522,6 +606,15 @@ RunService.RenderStepped:Connect(function()
         local visible = char ~= nil and hum ~= nil and hum.Health > 0
         if visible and Config.LevelFilter then
             if lvl < Config.MinLevel or lvl > Config.MaxLevel then
+                visible = false
+            end
+        end
+
+        -- 🔥 Không giới hạn khoảng cách: ESP_MaxDistance = math.huge -> tất cả đều hiện
+        -- (Nếu cần giới hạn sau này, chỉnh Config.ESP_MaxDistance)
+        if visible and Config.ESP_MaxDistance < math.huge and myPos then
+            local root = getRoot(player)
+            if root and (root.Position - myPos).Magnitude > Config.ESP_MaxDistance then
                 visible = false
             end
         end
@@ -553,11 +646,18 @@ RunService.RenderStepped:Connect(function()
             obj.nameLbl.Size = UDim2.new(0, w + 80, 0, 16)
             obj.nameLbl.Text = player.Name
 
+            -- 🔥 HIỂN THỊ LEVEL + TÊN ĐẢO PLAYER ĐANG ĐỨNG
             local lvlText = Config.ShowLevel and ("Lv." .. tostring(lvl)) or ""
             local islandText = Config.ShowIsland and getIslandName(player) or ""
-            local info = lvlText
-            if islandText ~= "" then
-                info = info ~= "" and (info .. " | " .. islandText) or islandText
+            local info
+            if lvlText ~= "" and islandText ~= "" then
+                info = lvlText .. " | " .. islandText
+            elseif lvlText ~= "" then
+                info = lvlText
+            elseif islandText ~= "" then
+                info = "🏝️ " .. islandText
+            else
+                info = ""
             end
             obj.infoLbl.Position = UDim2.new(0, -60, 0, h + 2)
             obj.infoLbl.Size = UDim2.new(0, w + 120, 0, 14)
@@ -671,8 +771,8 @@ local function silentAimFire()
     end
     local aimPt = snapAimToTarget(target)
     if aimPt then
-        print(string.format("[NGPHU HUB ✅ AIM BOX] %s | Lv.%d | %.1f studs",
-            target.Name, getLevel(target),
+        print(string.format("[NGPHU HUB ✅ AIM BOX] %s | Lv.%d | %s | %.1f studs",
+            target.Name, getLevel(target), getIslandName(target),
             (aimPt - getRoot(LocalPlayer).Position).Magnitude))
     end
 end
@@ -911,54 +1011,8 @@ end)
 hookAllTools()
 
 -- ========================================================
--- TELEPORT DATA
+-- TELEPORT FUNCTIONS
 -- ========================================================
-local Sea1Islands = {
-    ["Pirate Starter Island"] = CFrame.new(979.8, 16.5, 1429.0),
-    ["Marine Starter Island"] = CFrame.new(-2566.4, 6.9, 2045.3),
-    ["Jungle"]                = CFrame.new(-1612.8, 36.9, 149.1),
-    ["Pirate Village"]        = CFrame.new(-1181.3, 4.8, 3803.5),
-    ["Desert"]                = CFrame.new(-1404.4, 45.5, 4775.5),
-    ["Frozen Village"]        = CFrame.new(1154.7, 76.2, -1319.9),
-    ["Marine Fortress"]       = CFrame.new(-5041.9, 47.2, -8076.6),
-    ["Skylands"]              = CFrame.new(-4619.5, 199.1, -1941.2),
-    ["Prison"]                = CFrame.new(4899.2, 22.7, 2610.5),
-    ["Colosseum"]             = CFrame.new(-1417.4, 212.4, -2885.3),
-    ["Magma Village"]         = CFrame.new(-5215.6, 33.2, -4473.8),
-    ["Underwater City"]       = CFrame.new(6098.2, -1439.5, -1682.5),
-    ["Upper Skylands"]        = CFrame.new(-4619.5, 400.0, -1941.2),
-    ["Fountain City"]         = CFrame.new(5242.0, 35.2, 4045.3),
-    ["Middle Town"]           = CFrame.new(-690.3, 15.1, 1582.2),
-}
-
-local Sea2Islands = {
-    ["Kingdom of Rose"]= CFrame.new(-2035.8, 51.2, -6329.1),
-    ["Green Zone"]     = CFrame.new(-2441.3, 63.4, -7073.2),
-    ["Graveyard"]      = CFrame.new(-3187.0, 24.9, -10062.0),
-    ["Snow Mountain"]  = CFrame.new(2247.7, 62.5, -7370.4),
-    ["Hot and Cold"]   = CFrame.new(2800.0, 40.0, -5900.0),
-    ["Cursed Ship"]    = CFrame.new(922.5, 125.3, -14191.0),
-    ["Ice Castle"]     = CFrame.new(2814.2, 80.7, -9632.7),
-    ["Forgotten Island"]=CFrame.new(-3086.2, 0.5, -6800.0),
-}
-
-local Sea3Islands = {
-    ["Port Town"]      = CFrame.new(-275.5, 17.3, 3403.5),
-    ["Hydra Island"]   = CFrame.new(5822.0, 20.0, 3708.0),
-    ["Great Tree"]     = CFrame.new(2370.0, 40.0, 2810.0),
-    ["Floating Turtle"]= CFrame.new(-7998.0, 50.0, 4700.0),
-    ["Castle on Sea"]  = CFrame.new(6098.0, 20.0, -2225.0),
-    ["Haunted Castle"] = CFrame.new(-9512.0, 60.0, 6100.0),
-    ["Sea of Treats"]  = CFrame.new(-1300.0, 20.0, -12000.0),
-    ["Tiki Outpost"]   = CFrame.new(1500.0, 20.0, -12000.0),
-}
-
-local SeaRemotes = {
-    ["🚢 Đi Sea 1 (Main)"]      = "TravelMain",
-    ["🚢 Đi Sea 2 (Dressrosa)"] = "TravelDressrosa",
-    ["🚢 Đi Sea 3 (Zou)"]       = "TravelZou",
-}
-
 local function teleportCF(cf)
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -1005,7 +1059,6 @@ local OpenStroke = Instance.new("UIStroke", OpenBtn)
 OpenStroke.Color = Color3.fromRGB(255, 50, 50)
 OpenStroke.Thickness = 2
 
--- 🔥 NÚT HOTKEY CŨ (🎯 AIM) ĐỔI THÀNH NÚT BẬT/TẮT CAMERA LOCK
 local CamLockBtn = Instance.new("TextButton")
 CamLockBtn.Size = UDim2.new(0, 62, 0, 62)
 CamLockBtn.Position = UDim2.new(0, 80, 0, 160)
@@ -1301,10 +1354,11 @@ buildTPList()
 -- TOGGLES & BUTTONS
 -- ========================================================
 addToggle("📦 ESP",             Config.ESPEnabled,      function(v) Config.ESPEnabled = v end)
-addToggle("🧊 Box ESP (FULL MAP ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
+addToggle("🧊 Box ESP (FULL ĐẢO ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
 addToggle("🦴 Skeleton",        Config.SkeletonEnabled, function(v) Config.SkeletonEnabled = v end)
 addToggle("📏 Snapline",        Config.LineEnabled,     function(v) Config.LineEnabled = v end)
-addToggle("🏷️ Level + Đảo",     Config.ShowLevel,       function(v) Config.ShowLevel = v end)
+addToggle("🏷️ Level + Tên Đảo", Config.ShowLevel,       function(v) Config.ShowLevel = v end)
+addToggle("🏝️ Hiện Tên Đảo",    Config.ShowIsland,      function(v) Config.ShowIsland = v end)
 addToggle("🔢 Lọc theo Level",   Config.LevelFilter,     function(v) Config.LevelFilter = v end)
 addToggle("⭕ FOV Circle",       Config.ShowFOVCircle,   function(v) Config.ShowFOVCircle = v end)
 addToggle("🎯 Silent Aim (Touch/E/Z/X/C/V/F)", Config.SilentAimEnabled, function(v) Config.SilentAimEnabled = v end)
@@ -1319,15 +1373,12 @@ addToggle("⚡ KHÔNG HỒI CHIÊU (VŨ KHÍ + TRÁI)", Config.NoCooldownEnabled
     if v then hookAllTools() else clearNoCooldown() end
 end)
 
--- 🔥 BỎ NÚT "⚡ BẮN SILENT AIM (MOBILE)" — đã thay bằng CamLockBtn
-
 addButton("🏝️ TELEPORT FULL ĐẢO (MỞ LIST)", Color3.fromRGB(70, 120, 200), function()
     buildTPList()
     TPMenu.Visible = true
     print("[NGPHU HUB] Mở menu Teleport")
 end)
 
--- 🔥 CHỈNH KÍCH CỠ VÒNG AIM (FOV)
 local FOVLabel = Instance.new("TextLabel")
 FOVLabel.Size = UDim2.new(1, -8, 0, 22)
 FOVLabel.BackgroundTransparency = 1
@@ -1382,7 +1433,7 @@ end)
 local HintLbl = Instance.new("TextLabel")
 HintLbl.Size = UDim2.new(1, -8, 0, 66)
 HintLbl.BackgroundTransparency = 1
-HintLbl.Text = "💡 ESP dịch lên 1.5x, aim vào TÂM BOX ESP.\n📷 Nút LOCK nổi = bật/tắt Camera Lock 650-750.\n⭕ Chỉnh kích cỡ vòng AIM ở nút −30° / +30°."
+HintLbl.Text = "💡 ESP FULL ĐẢO: hiện tất cả player mọi khoảng cách, kèm TÊN ĐẢO.\n📷 Nút LOCK nổi = bật/tắt Camera Lock 650-750.\n⭕ Chỉnh kích cỡ vòng AIM bằng −30° / +30°."
 HintLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
 HintLbl.TextSize = 11
 HintLbl.Font = Enum.Font.Gotham
@@ -1456,7 +1507,6 @@ OpenBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Drag CamLockBtn
 local camDrag, camStartPos, camStartTarget = false, nil, nil
 CamLockBtn.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -1487,4 +1537,4 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP lift 1.5x + Aim vào BOX + Camera Lock nút nổi")
+print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP FULL ĐẢO + Tên Đảo Player + Camera Lock")
