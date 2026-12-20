@@ -1,13 +1,12 @@
 --[[
     ========================================================
-    🛠️ NGPHU HUB V12 - ESP 2.25x + CAMERA 0.7x + SAVE CONFIG + CLICK ANYWHERE
+    🛠️ NGPHU HUB V13 - BOX VỪA + DISTANCE REAL + PVP STATUS
     ========================================================
-    - ESP lift 2.25x (1.5 lần nữa so với cũ)
-    - Aim camera hạ 0.7 lần chiều cao box
-    - ESP LV 650-750 có min size 24x48 px (xa cỡ nào cũng thấy)
-    - Lưu/tải config tự động (writefile/readfile)
-    - Click bất cứ đâu (kể cả nút chiêu) → aim ngay
-    - Giữ nguyên: PvP check, Aim Lock 0.35s, FOV, No Cooldown, TP đảo
+    - Box vừa nhân vật (scale 1.0, không min size)
+    - Box thu nhỏ theo khoảng cách thật (đảo xa = nhỏ)
+    - Xóa Aim 360°, chỉ còn SilentAim khi ấn chiêu
+    - Nút hotkey chỉ kích hoạt khi ấn (không nhận vuốt/kéo)
+    - Check PvP kỹ, ghi [PvP]/[NoPvP] lên box
     ========================================================
 ]]
 
@@ -19,10 +18,10 @@ local ReplicatedStorage= game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera      = Workspace.CurrentCamera
-local MenuGui     -- khai báo trước để closure dùng được
+local MenuGui
 
-local VERSION = "V12"
-local CFG_FILE = "NGPHU_HUB_V12.cfg"
+local VERSION = "V13"
+local CFG_FILE = "NGPHU_HUB_V13.cfg"
 
 -- ========================================================
 -- CONFIG
@@ -43,7 +42,6 @@ local Config = {
     MaxLevel        = 9999,
 
     SilentAimEnabled = true,
-    AutoAim360       = true,
     AimbotFOV        = 360,
     AimbotRange      = 2500,
 
@@ -55,14 +53,16 @@ local Config = {
     RequirePvP       = true,
     AimLockDuration  = 0.35,
 
-    -- 🔥 ESP
-    ESP_BoxScale          = 2.0,
-    ESP_LiftScale         = 2.25,  -- 1.5 * 1.5 (lift cao hơn 1.5 lần nữa)
-    ESP_MinWidth          = 24,    -- box tối thiểu cho LV 650-750
-    ESP_MinHeight         = 48,
+    -- 🔥 ESP box VỪA nhân vật (scale 1.0 = khớp thân)
+    ESP_BoxScale   = 1.0,
+    -- 🔥 Lift 1.5x (đã giảm từ 2.25 về 1.5 theo yêu cầu trước)
+    ESP_LiftScale  = 1.5,
+    -- 🔥 Thu nhỏ box theo khoảng cách thật (min 0.15 = thu nhỏ 85% khi ở xa)
+    ESP_DistanceShrink = true,
+    ESP_DistanceRef    = 300,    -- studs
 
-    -- 🔥 CAMERA AIM
-    Camera_AimHeightRatio = 0.7,   -- 70% chiều cao box (hạ xuống)
+    -- 🔥 Camera aim 0.7x chiều cao box
+    Camera_AimHeightRatio = 0.7,
 
     NoCooldownEnabled = false,
 
@@ -72,12 +72,14 @@ local Config = {
     ColorLine     = Color3.fromRGB(255, 255, 0),
     ColorText     = Color3.fromRGB(255, 255, 255),
     ColorFOV      = Color3.fromRGB(255, 60, 60),
+    ColorPvP      = Color3.fromRGB(255, 180, 0),
+    ColorNoPvP    = Color3.fromRGB(120, 120, 120),
 
     IslandsFolder = "Islands",
 }
 
 -- ========================================================
--- SAVE / LOAD CONFIG
+-- SAVE / LOAD
 -- ========================================================
 local function saveConfig()
     local data = {}
@@ -87,9 +89,8 @@ local function saveConfig()
             table.insert(data, k .. "=" .. tostring(v))
         end
     end
-    local content = table.concat(data, "\n")
     pcall(function()
-        if writefile then writefile(CFG_FILE, content) end
+        if writefile then writefile(CFG_FILE, table.concat(data, "\n")) end
     end)
 end
 
@@ -310,13 +311,16 @@ local function getLevel(player)
 end
 
 -- ========================================================
--- PVP CHECK (cache 0.4s)
+-- 🔥 PVP CHECK KỸ (QUÉT NHIỀU NGUỒN + GHI TRẠNG THÁI)
 -- ========================================================
 local PVP_ATTR_NAMES = {
-    "PvP","pvp","PVP","InPvP","InPvp","PvPEnabled","pvpEnabled","Pvp","PVPEnabled","PvpEnabled"
+    "PvP","pvp","PVP","InPvP","InPvp","PvPEnabled","pvpEnabled","Pvp",
+    "PVPEnabled","PvpEnabled","PVP_ON","pvp_on","PvPMode","pvpMode",
+    "pvp_status","PvPStatus","CombatPvP","combatPvp"
 }
 
 local pvpCache = {}
+local pvpStatusText = {}
 
 local function scanPvPValues(root)
     if not root then return nil end
@@ -329,8 +333,14 @@ local function scanPvPValues(root)
                         return d.Value
                     elseif d:IsA("StringValue") then
                         local s = tostring(d.Value):lower()
-                        if s == "true" or s == "on" or s == "bật" then return true end
-                        if s == "false" or s == "off" or s == "tắt" then return false end
+                        if s == "true" or s == "on" or s == "bật"
+                        or s == "enabled" or s == "1" then
+                            return true
+                        end
+                        if s == "false" or s == "off" or s == "tắt"
+                        or s == "disabled" or s == "0" then
+                            return false
+                        end
                     elseif d:IsA("NumberValue") or d:IsA("IntValue") then
                         return d.Value > 0
                     end
@@ -341,12 +351,67 @@ local function scanPvPValues(root)
                     if txt:find("on") or txt:find("bật") or txt:find("true") then return true end
                     if txt:find("off") or txt:find("tắt") or txt:find("false") then return false end
                 end
+            elseif d:IsA("StringValue") then
+                -- cũng check "combat" có thể là trạng thái PvP
+                local n = tostring(d.Name):lower()
+                if n == "combat" or n:find("combat") then
+                    local s = tostring(d.Value):lower()
+                    if s == "true" or s == "on" then return true end
+                end
             end
         end
         return nil
     end)
     if ok then return result end
     return nil
+end
+
+local function detectPvPDetailed(player)
+    if not player then return false, "N/A" end
+
+    -- 1. Attributes player
+    for _, attr in ipairs(PVP_ATTR_NAMES) do
+        local v = player:GetAttribute(attr)
+        if type(v) == "boolean" then
+            return v, "attr:" .. attr
+        end
+    end
+
+    -- 2. Attributes character
+    local char = player.Character
+    if char then
+        for _, attr in ipairs(PVP_ATTR_NAMES) do
+            local v = char:GetAttribute(attr)
+            if type(v) == "boolean" then
+                return v, "charAttr:" .. attr
+            end
+        end
+    end
+
+    -- 3. ValueBase trong player
+    local v = scanPvPValues(player)
+    if v ~= nil then
+        return v, "value:player"
+    end
+
+    -- 4. ValueBase trong character
+    if char then
+        v = scanPvPValues(char)
+        if v ~= nil then
+            return v, "value:char"
+        end
+    end
+
+    -- 5. PlayerGui (nút PvP toggle)
+    local pg = player:FindFirstChildOfClass("PlayerGui")
+    if pg then
+        v = scanPvPValues(pg)
+        if v ~= nil then
+            return v, "value:gui"
+        end
+    end
+
+    return false, "unknown"
 end
 
 local function isPlayerInPvP(player)
@@ -358,38 +423,16 @@ local function isPlayerInPvP(player)
         return c.value
     end
 
-    local result = nil
-    for _, attr in ipairs(PVP_ATTR_NAMES) do
-        local v = player:GetAttribute(attr)
-        if type(v) == "boolean" then result = v; break end
-    end
-    if result == nil then
-        local char = player.Character
-        if char then
-            for _, attr in ipairs(PVP_ATTR_NAMES) do
-                local v = char:GetAttribute(attr)
-                if type(v) == "boolean" then result = v; break end
-            end
-        end
-    end
-    if result == nil then
-        local v = scanPvPValues(player)
-        if v ~= nil then result = v end
-    end
-    if result == nil then
-        local char = player.Character
-        if char then
-            local v = scanPvPValues(char)
-            if v ~= nil then result = v end
-        end
-    end
-    if result == nil then result = false end
-
-    pvpCache[player] = { value = result, time = now }
-    return result
+    local value, source = detectPvPDetailed(player)
+    pvpCache[player] = { value = value, time = now, source = source }
+    pvpStatusText[player] = source
+    return value
 end
 
-Players.PlayerRemoving:Connect(function(p) pvpCache[p] = nil end)
+Players.PlayerRemoving:Connect(function(p)
+    pvpCache[p] = nil
+    pvpStatusText[p] = nil
+end)
 
 -- ========================================================
 -- TÊN ĐẢO
@@ -452,7 +495,7 @@ local function getIslandName(player)
 end
 
 -- ========================================================
--- ESP BOX (FULL PLAYER + MIN SIZE 650-750)
+-- ESP BOX (VỪA NHÂN VẬT + THU NHỎ THEO KHOẢNG CÁCH THẬT)
 -- ========================================================
 local function getBodyCorners(char)
     local parts = {}
@@ -516,7 +559,7 @@ local function getBodyCorners(char)
     }
 end
 
-local function projectBodyBox(char, isHighLevel)
+local function projectBodyBox(char)
     local corners = getBodyCorners(char)
     if not corners then return nil end
 
@@ -542,7 +585,7 @@ local function projectBodyBox(char, isHighLevel)
     local cx = (minX + maxX) / 2
     local cy = (minY + maxY) / 2
 
-    -- Scale 2x
+    -- 🔥 Scale 1.0 (vừa nhân vật, không phóng to)
     local newW = rawW * Config.ESP_BoxScale
     local newH = rawH * Config.ESP_BoxScale
     minX = cx - newW / 2
@@ -550,37 +593,20 @@ local function projectBodyBox(char, isHighLevel)
     minY = cy - newH / 2
     maxY = cy + newH / 2
 
-    -- Lift 2.25x (1.5 lần nữa)
+    -- Lift lên 1.5x chiều cao (chỉnh theo yêu cầu trước)
     local lift = rawH * Config.ESP_LiftScale
     minY = minY - lift
     maxY = maxY - lift
-
-    -- 🔥 MIN SIZE cho LV 650-750 (xa cỡ nào cũng thấy)
-    if isHighLevel then
-        local w, h = maxX - minX, maxY - minY
-        if w < Config.ESP_MinWidth then
-            local ncx = (minX + maxX) / 2
-            minX = ncx - Config.ESP_MinWidth / 2
-            maxX = ncx + Config.ESP_MinWidth / 2
-        end
-        if h < Config.ESP_MinHeight then
-            local ncy = (minY + maxY) / 2
-            minY = ncy - Config.ESP_MinHeight / 2
-            maxY = ncy + Config.ESP_MinHeight / 2
-        end
-    end
 
     if maxX - minX < 2 or maxY - minY < 2 then return nil end
     return minX, minY, maxX, maxY
 end
 
 -- Tâm box ESP (cho silent aim)
-local function getESPCenter(player, lvl)
+local function getESPCenter(player)
     local char = player.Character
     if not char then return nil end
-    lvl = lvl or getLevel(player)
-    local isHL = lvl >= 650 and lvl <= 750
-    local minX, minY, maxX, maxY = projectBodyBox(char, isHL)
+    local minX, minY, maxX, maxY = projectBodyBox(char)
     if not minX then return nil end
     local boxCX = (minX + maxX) / 2
     local boxCY = (minY + maxY) / 2
@@ -591,13 +617,11 @@ local function getESPCenter(player, lvl)
     return ray.Origin + ray.Direction * aimDepth
 end
 
--- 🔥 Điểm aim camera hạ 0.7 lần chiều cao box (cho Camera Lock)
-local function getESPCameraAimPoint(player, lvl)
+-- 🔥 Camera aim hạ 0.7x chiều cao box
+local function getESPCameraAimPoint(player)
     local char = player.Character
     if not char then return nil end
-    lvl = lvl or getLevel(player)
-    local isHL = lvl >= 650 and lvl <= 750
-    local minX, minY, maxX, maxY = projectBodyBox(char, isHL)
+    local minX, minY, maxX, maxY = projectBodyBox(char)
     if not minX then return nil end
     local boxCX = (minX + maxX) / 2
     local boxH = maxY - minY
@@ -610,7 +634,7 @@ local function getESPCameraAimPoint(player, lvl)
 end
 
 -- ========================================================
--- SKELETON (XƯƠNG FULL)
+-- SKELETON
 -- ========================================================
 local function getSkeletonPairs(char)
     local list = {}
@@ -627,20 +651,12 @@ local function getSkeletonPairs(char)
         add("Torso", "Left Arm"); add("Torso", "Right Arm")
         add("Torso", "Left Leg"); add("Torso", "Right Leg")
         add("Left Arm", "Left Leg"); add("Right Arm", "Right Leg")
-        add("Head", "Left Arm"); add("Head", "Right Arm")
-        add("Head", "Left Leg"); add("Head", "Right Leg")
-        add("Left Arm", "Right Arm")
-        add("Left Leg", "Right Leg")
     else
         add("Head", "UpperTorso"); add("UpperTorso", "LowerTorso")
         add("UpperTorso", "LeftUpperArm"); add("LeftUpperArm", "LeftLowerArm"); add("LeftLowerArm", "LeftHand")
         add("UpperTorso", "RightUpperArm"); add("RightUpperArm", "RightLowerArm"); add("RightLowerArm", "RightHand")
         add("LowerTorso", "LeftUpperLeg"); add("LeftUpperLeg", "LeftLowerLeg"); add("LeftLowerLeg", "LeftFoot")
         add("LowerTorso", "RightUpperLeg"); add("RightUpperLeg", "RightLowerLeg"); add("RightLowerLeg", "RightFoot")
-        add("Head", "LeftHand"); add("Head", "RightHand")
-        add("Head", "LeftFoot"); add("Head", "RightFoot")
-        add("LeftHand", "RightHand")
-        add("LeftFoot", "RightFoot")
     end
     return list
 end
@@ -758,6 +774,7 @@ RunService.RenderStepped:Connect(function()
     local cx, cy = vp.X / 2, vp.Y / 2
     local myRoot = getRoot(LocalPlayer)
     local myPos = myRoot and myRoot.Position
+    local camPos = Camera.CFrame.Position
 
     for _, player in ipairs(Players:GetPlayers()) do
         local obj = ESPObjects[player]
@@ -775,6 +792,8 @@ RunService.RenderStepped:Connect(function()
         local char = player.Character
         local hum  = char and char:FindFirstChildOfClass("Humanoid")
         local lvl  = getLevel(player)
+        local inPvP = isPlayerInPvP(player)
+        local pvpSrc = pvpStatusText[player] or "?"
 
         local visible = char ~= nil and hum ~= nil and hum.Health > 0
         if visible and Config.LevelFilter then
@@ -806,33 +825,46 @@ RunService.RenderStepped:Connect(function()
             obj = ESPObjects[player]
         end
 
-        local isHL = lvl >= 650 and lvl <= 750
-        local minX, minY, maxX, maxY = projectBodyBox(char, isHL)
+        local minX, minY, maxX, maxY = projectBodyBox(char)
         if minX and Config.BoxEnabled then
             local w, h = maxX - minX, maxY - minY
-            obj.box.Visible = true
-            obj.box.Position = UDim2.fromOffset(minX, minY)
-            obj.box.Size = UDim2.fromOffset(w, h)
+            local boxCX, boxCY = (minX + maxX) / 2, (minY + maxY) / 2
 
-            obj.nameLbl.Position = UDim2.new(0, -40, 0, -20)
-            obj.nameLbl.Size = UDim2.new(0, w + 80, 0, 16)
+            -- 🔥 Thu nhỏ box theo khoảng cách thật (đảo xa = nhỏ)
+            local finalW, finalH, finalX, finalY = w, h, minX, minY
+            if Config.ESP_DistanceShrink then
+                local root = getRoot(player)
+                if root then
+                    local dist = (root.Position - camPos).Magnitude
+                    local ratio = Config.ESP_DistanceRef / math.max(dist, 1)
+                    ratio = math.clamp(ratio, 0.15, 1.0)
+                    finalW = w * ratio
+                    finalH = h * ratio
+                    finalX = boxCX - finalW / 2
+                    finalY = boxCY - finalH / 2
+                end
+            end
+
+            obj.box.Visible = true
+            obj.box.Position = UDim2.fromOffset(finalX, finalY)
+            obj.box.Size = UDim2.fromOffset(finalW, finalH)
+
+            obj.nameLbl.Position = UDim2.new(0, -50, 0, -20)
+            obj.nameLbl.Size = UDim2.new(0, finalW + 100, 0, 16)
             obj.nameLbl.Text = player.Name
 
-            local lvlText = Config.ShowLevel and ("Lv." .. tostring(lvl)) or ""
+            -- 🔥 Format info: Lv | Đảo | [PvP] / [NoPvP]
+            local parts = {}
+            if Config.ShowLevel then table.insert(parts, "Lv." .. tostring(lvl)) end
             local islandText = Config.ShowIsland and getIslandName(player) or ""
-            local info
-            if lvlText ~= "" and islandText ~= "" then
-                info = lvlText .. " | " .. islandText
-            elseif lvlText ~= "" then
-                info = lvlText
-            elseif islandText ~= "" then
-                info = "🏝️ " .. islandText
-            else
-                info = ""
-            end
-            obj.infoLbl.Position = UDim2.new(0, -60, 0, h + 2)
-            obj.infoLbl.Size = UDim2.new(0, w + 120, 0, 14)
+            if islandText ~= "" then table.insert(parts, islandText) end
+            table.insert(parts, inPvP and "[PvP]" or "[NoPvP]")
+            local info = table.concat(parts, " | ")
+
+            obj.infoLbl.Position = UDim2.new(0, -60, 0, finalH + 2)
+            obj.infoLbl.Size = UDim2.new(0, finalW + 120, 0, 14)
             obj.infoLbl.Text = info
+            obj.infoLbl.TextColor3 = inPvP and Config.ColorPvP or Config.ColorNoPvP
 
             local hp = hum.Health / math.max(hum.MaxHealth, 1)
             obj.healthBg.Visible = true
@@ -842,7 +874,7 @@ RunService.RenderStepped:Connect(function()
             obj.healthBar.Position = UDim2.new(0, 0, 1, 2)
             obj.healthBar.Size = UDim2.new(hp, 0, 0, 4)
             obj.healthBar.BackgroundColor3 = hp > 0.5 and Config.ColorAlly or Config.ColorBox
-            obj.stroke.Color = Config.ColorBox
+            obj.stroke.Color = inPvP and Config.ColorPvP or Config.ColorBox
         else
             obj.box.Visible = false
         end
@@ -883,12 +915,12 @@ end)
 Players.PlayerRemoving:Connect(removeESP)
 
 -- ========================================================
--- AIMBOT 360 + AIM LOCK
+-- AIMBOT (CHỈ SILENT AIM, KHÔNG CÒN 360 AUTO)
 -- ========================================================
 local aimLockTarget = nil
 local aimLockUntil  = 0
 
-local function findBestTarget360()
+local function findBestTarget()
     local best, bestDist = nil, math.huge
     local myRoot = getRoot(LocalPlayer)
     local camPos = Camera.CFrame.Position
@@ -897,10 +929,10 @@ local function findBestTarget360()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            local lvl = getLevel(p)
-            local aimPt = getESPCenter(p, lvl) or getAimPoint(p)
+            local aimPt = getESPCenter(p) or getAimPoint(p)
             if hum and hum.Health > 0 and aimPt then
                 local passFilter = true
+                local lvl = getLevel(p)
                 if Config.LevelFilter then
                     passFilter = (lvl >= Config.MinLevel and lvl <= Config.MaxLevel)
                 end
@@ -946,19 +978,21 @@ end
 
 local function silentAimFire()
     if not Config.SilentAimEnabled then return end
-    local target = findBestTarget360()
+    local target = findBestTarget()
     if not target then
         print("[NGPHU HUB] Không có target trong FOV/PvP")
         return
     end
     local aimPt = snapAimToTarget(target, true)
     if aimPt then
-        print(string.format("[NGPHU HUB ✅ AIM] %s | Lv.%d | %s | %.1f studs",
+        print(string.format("[NGPHU HUB ✅ AIM] %s | Lv.%d | %s | %s | %.1f studs",
             target.Name, getLevel(target), getIslandName(target),
+            isPlayerInPvP(target) and "PVP" or "NoPvP",
             (aimPt - getRoot(LocalPlayer).Position).Magnitude))
     end
 end
 
+-- Aim Lock (giữ hướng 0.35s sau khi bấm chiêu)
 RunService.Heartbeat:Connect(function()
     if os.clock() < aimLockUntil and aimLockTarget then
         local char = aimLockTarget.Character
@@ -969,14 +1003,10 @@ RunService.Heartbeat:Connect(function()
             aimLockTarget = nil
         end
     end
-    if Config.AutoAim360 and Config.SilentAimEnabled then
-        local target = findBestTarget360()
-        if target then snapAimToTarget(target, false) end
-    end
 end)
 
 -- ========================================================
--- CAMERA LOCK 650-750 (AIM 0.7x + TRONG FOV + PVP)
+-- CAMERA LOCK 650-750
 -- ========================================================
 local function findClosestTargetForCamera()
     local best, bestDist = nil, math.huge
@@ -986,9 +1016,9 @@ local function findClosestTargetForCamera()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            local lvl = getLevel(p)
-            local aimPt = getESPCenter(p, lvl) or getAimPoint(p)
+            local aimPt = getESPCenter(p) or getAimPoint(p)
             if hum and hum.Health > 0 and aimPt then
+                local lvl = getLevel(p)
                 if lvl >= Config.CameraLockMinLvl and lvl <= Config.CameraLockMaxLvl then
                     if not Config.RequirePvP or isPlayerInPvP(p) then
                         local dist = (aimPt - myRoot.Position).Magnitude
@@ -1008,9 +1038,7 @@ RunService.RenderStepped:Connect(function()
     if not LocalPlayer.Character then return end
     local target = findClosestTargetForCamera()
     if not target then return end
-    local lvl = getLevel(target)
-    -- 🔥 Camera aim hạ 0.7x chiều cao box
-    local aimPt = getESPCameraAimPoint(target, lvl) or getAimPoint(target)
+    local aimPt = getESPCameraAimPoint(target) or getAimPoint(target)
     if not aimPt then return end
     local camPos = Camera.CFrame.Position
     local lookAt = CFrame.lookAt(camPos, aimPt)
@@ -1018,7 +1046,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ========================================================
--- HOOK __namecall (AIM LOCK KHI BẤM CHIÊU)
+-- HOOK __namecall
 -- ========================================================
 pcall(function()
     local oldNamecall
@@ -1036,7 +1064,7 @@ pcall(function()
                     or lower:find("attack")
                     or lower:find("weapon")
                     or lower:find("fruit") then
-                        local target = findBestTarget360()
+                        local target = findBestTarget()
                         if target then snapAimToTarget(target, true) end
                     end
                 end
@@ -1047,7 +1075,7 @@ pcall(function()
 end)
 
 -- ========================================================
--- 🔥 CLICK BẤT CỨ ĐÂU TRÊN MÀN HÌNH → AIM
+-- CLICK BẤT CỨ ĐÂU
 -- ========================================================
 local function isPointInOurGui(x, y)
     if not MenuGui then return false end
@@ -1056,27 +1084,23 @@ local function isPointInOurGui(x, y)
     end)
     if not ok or not objs then return false end
     for _, obj in ipairs(objs) do
-        if obj:IsDescendantOf(MenuGui) then
-            return true
-        end
+        if obj:IsDescendantOf(MenuGui) then return true end
     end
     return false
 end
 
 UserInputService.InputBegan:Connect(function(input, gp)
-    -- Click/Touch bất kỳ đâu (kể cả nút chiêu của game)
     local isClick = (input.UserInputType == Enum.UserInputType.Touch
         or input.UserInputType == Enum.UserInputType.MouseButton1)
     if isClick then
         local pos = input.Position
         if not isPointInOurGui(pos.X, pos.Y) then
             if Config.SilentAimEnabled then
-                local target = findBestTarget360()
+                local target = findBestTarget()
                 if target then snapAimToTarget(target, true) end
             end
         end
     end
-    -- Phím tắt PC
     if input.KeyCode == Enum.KeyCode.E
     or input.KeyCode == Enum.KeyCode.Z
     or input.KeyCode == Enum.KeyCode.X
@@ -1093,7 +1117,7 @@ local function hookToolAim(tool)
         tool:SetAttribute("NGPHU_AimTool", true)
         tool.Activated:Connect(function()
             if Config.SilentAimEnabled then
-                local target = findBestTarget360()
+                local target = findBestTarget()
                 if target then snapAimToTarget(target, true) end
             end
         end)
@@ -1120,22 +1144,21 @@ if LocalPlayer.Character then
 end
 
 -- ========================================================
--- 🔥 HOOK MỌI GuiButton (kể cả nút chiêu của game)
+-- HOOK GUI BUTTONS (chỉ ấn mới kích hoạt, không nhận vuốt/kéo)
 -- ========================================================
 local function hookOne(d)
     if d:IsA("GuiButton") and not d:GetAttribute("NGPHU_AimHook") then
         if MenuGui and d:IsDescendantOf(MenuGui) then return end
         d:SetAttribute("NGPHU_AimHook", true)
-        -- MouseButton1Down chạy trước Activated → aim trước khi skill cast
         d.MouseButton1Down:Connect(function()
             if Config.SilentAimEnabled then
-                local target = findBestTarget360()
+                local target = findBestTarget()
                 if target then snapAimToTarget(target, true) end
             end
         end)
         d.Activated:Connect(function()
             if Config.SilentAimEnabled then
-                local target = findBestTarget360()
+                local target = findBestTarget()
                 if target then snapAimToTarget(target, true) end
             end
         end)
@@ -1231,7 +1254,7 @@ end)
 hookAllTools()
 
 -- ========================================================
--- TELEPORT CHÍNH XÁC
+-- TELEPORT
 -- ========================================================
 local function teleportCF(cf)
     local char = LocalPlayer.Character
@@ -1291,6 +1314,7 @@ OpenBtn.TextColor3 = Color3.fromRGB(255, 70, 70)
 OpenBtn.TextSize = 22
 OpenBtn.Font = Enum.Font.GothamBold
 OpenBtn.AutoButtonColor = false
+OpenBtn.Active = true
 OpenBtn.Parent = MenuGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
 local OpenStroke = Instance.new("UIStroke", OpenBtn)
@@ -1326,19 +1350,105 @@ local function updateCamLockBtn()
 end
 updateCamLockBtn()
 
-CamLockBtn.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.Touch
-    or input.UserInputType == Enum.UserInputType.MouseButton1 then
-        Config.CameraLockEnabled = not Config.CameraLockEnabled
-        updateCamLockBtn()
-        saveConfig()
-        print("[NGPHU HUB] CameraLock:", Config.CameraLockEnabled and "BẬT" or "TẮT")
-    end
+-- 🔥 Nút hotkey CHỈ kích hoạt khi ẤN (không kích hoạt khi vuốt/kéo)
+local function setupTapButton(btn, onTap)
+    local downPos = nil
+    local movedFar = false
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            downPos = input.Position
+            movedFar = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if not downPos then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            local d = (input.Position - downPos).Magnitude
+            if d > 10 then
+                movedFar = true
+            end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if not downPos then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            local wasTap = not movedFar
+            downPos = nil
+            movedFar = false
+            if wasTap then
+                onTap()
+            end
+        end
+    end)
+end
+
+setupTapButton(CamLockBtn, function()
+    Config.CameraLockEnabled = not Config.CameraLockEnabled
+    updateCamLockBtn()
+    saveConfig()
+    print("[NGPHU HUB] CameraLock:", Config.CameraLockEnabled and "BẬT" or "TẮT")
 end)
 
--- 🔥 Hook mọi GuiButton của game (sau khi MenuGui tồn tại)
-hookGuiButtons()
+local function makeDrag(handle, target)
+    local dragging, startPos, startTarget = false, nil, nil
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; startPos = input.Position; startTarget = target.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - startPos
+            target.Position = UDim2.new(
+                startTarget.X.Scale, startTarget.X.Offset + d.X,
+                startTarget.Y.Scale, startTarget.Y.Offset + d.Y
+            )
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
 
+-- 🔥 Drag CamLockBtn (cho phép kéo để di chuyển, KHÔNG toggle)
+local function setupDragOnly(btn)
+    local dragging, startPos, startTarget = false, nil, nil
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; startPos = input.Position; startTarget = btn.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - startPos
+            if d.Magnitude > 5 then
+                btn.Position = UDim2.new(startTarget.X.Scale, startTarget.X.Offset + d.X,
+                    startTarget.Y.Scale, startTarget.Y.Offset + d.Y)
+            end
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
+
+setupDragOnly(CamLockBtn)
+
+-- ========================================================
+-- Menu chính
+-- ========================================================
 local Menu = Instance.new("Frame")
 Menu.Size = UDim2.new(0, 280, 0, 380)
 Menu.Position = UDim2.new(0, 16, 0, 60)
@@ -1594,18 +1704,17 @@ TPCloseBtn.MouseButton1Click:Connect(function() TPMenu.Visible = false end)
 buildTPList()
 
 -- ========================================================
--- TOGGLES & BUTTONS
+-- TOGGLES
 -- ========================================================
 addToggle("📦 ESP",             Config.ESPEnabled,      function(v) Config.ESPEnabled = v end)
-addToggle("🧊 Box ESP (FULL PLAYER ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
+addToggle("🧊 Box ESP (VỪA)",   Config.BoxEnabled,      function(v) Config.BoxEnabled = v end)
 addToggle("🦴 Skeleton",        Config.SkeletonEnabled, function(v) Config.SkeletonEnabled = v end)
 addToggle("📏 Snapline",        Config.LineEnabled,     function(v) Config.LineEnabled = v end)
 addToggle("🏷️ Level + Tên Đảo", Config.ShowLevel,       function(v) Config.ShowLevel = v end)
 addToggle("🏝️ Hiện Tên Đảo",    Config.ShowIsland,      function(v) Config.ShowIsland = v end)
 addToggle("🔢 Lọc theo Level",   Config.LevelFilter,     function(v) Config.LevelFilter = v end)
 addToggle("⭕ FOV Circle",       Config.ShowFOVCircle,   function(v) Config.ShowFOVCircle = v end)
-addToggle("🎯 Silent Aim (Touch/E/Z/X/C/V/F)", Config.SilentAimEnabled, function(v) Config.SilentAimEnabled = v end)
-addToggle("🤖 AUTO AIM 360°",   Config.AutoAim360,      function(v) Config.AutoAim360 = v end)
+addToggle("🎯 Silent Aim (Click/Phím)", Config.SilentAimEnabled, function(v) Config.SilentAimEnabled = v end)
 addToggle("🛡️ YÊU CẦU PVP (chỉ aim người bật PvP)", Config.RequirePvP, function(v)
     Config.RequirePvP = v
     pvpCache = {}
@@ -1620,6 +1729,7 @@ addToggle("⚡ KHÔNG HỒI CHIÊU (VŨ KHÍ + TRÁI)", Config.NoCooldownEnabled
     Config.NoCooldownEnabled = v
     if v then hookAllTools() else clearNoCooldown() end
 end)
+addToggle("📏 Mô phỏng khoảng cách", Config.ESP_DistanceShrink, function(v) Config.ESP_DistanceShrink = v end)
 
 addButton("🏝️ TELEPORT FULL ĐẢO (MỞ LIST)", Color3.fromRGB(70, 120, 200), function()
     buildTPList()
@@ -1681,9 +1791,9 @@ FOVPlus.MouseButton1Click:Connect(function()
 end)
 
 local HintLbl = Instance.new("TextLabel")
-HintLbl.Size = UDim2.new(1, -8, 0, 90)
+HintLbl.Size = UDim2.new(1, -8, 0, 100)
 HintLbl.BackgroundTransparency = 1
-HintLbl.Text = "💡 ESP lift 2.25x, camera aim 0.7x, box min 24x48 cho LV 650-750.\n📷 Nút LOCK nổi = Camera Lock 650-750.\n💾 Setting tự lưu/load (NGPHU_HUB_V12.cfg).\n🎯 Click bất cứ đâu (kể cả nút chiêu) → aim ngay."
+HintLbl.Text = "💡 Box vừa nhân vật + thu nhỏ theo khoảng cách thật.\n🛡️ PvP: [PvP] = vàng (aim được) | [NoPvP] = xám (bỏ qua).\n🎯 Click bất cứ đâu (kể cả nút chiêu) → aim ngay.\n📷 Nút LOCK: ấn = bật/tắt, vuốt = di chuyển (không toggle)."
 HintLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
 HintLbl.TextSize = 11
 HintLbl.Font = Enum.Font.Gotham
@@ -1694,30 +1804,6 @@ HintLbl.Parent = Scroll
 -- ========================================================
 -- DRAG
 -- ========================================================
-local function makeDrag(handle, target)
-    local dragging, startPos, startTarget = false, nil, nil
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; startPos = input.Position; startTarget = target.Position
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch) then
-            local d = input.Position - startPos
-            target.Position = UDim2.new(
-                startTarget.X.Scale, startTarget.X.Offset + d.X,
-                startTarget.Y.Scale, startTarget.Y.Offset + d.Y
-            )
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-    end)
-end
-
 makeDrag(Header, Menu)
 makeDrag(TPHeader, TPMenu)
 
@@ -1757,26 +1843,6 @@ OpenBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-local camDrag, camStartPos, camStartTarget = false, nil, nil
-CamLockBtn.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        camDrag = true; camStartPos = input.Position; camStartTarget = CamLockBtn.Position
-    end
-end)
-UserInputService.InputChanged:Connect(function(input)
-    if camDrag and (input.UserInputType == Enum.UserInputType.MouseMovement
-    or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - camStartPos
-        CamLockBtn.Position = UDim2.new(camStartTarget.X.Scale, camStartTarget.X.Offset + d.X,
-            camStartTarget.Y.Scale, camStartTarget.Y.Offset + d.Y)
-    end
-end)
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then camDrag = false end
-end)
-
 MinBtn.MouseButton1Click:Connect(function() Menu.Visible = false end)
 
 UserInputService.InputBegan:Connect(function(input, gp)
@@ -1788,4 +1854,7 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP 2.25x + Camera 0.7x + Save Config + Click Anywhere")
+-- Hook mọi GuiButton sau khi MenuGui đã tồn tại
+hookGuiButtons()
+
+print("✅ NGPHU HUB " .. VERSION .. " đã load! Box vừa + Distance + PvP status + Tap-only")
