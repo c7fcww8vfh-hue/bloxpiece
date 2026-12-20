@@ -1,11 +1,11 @@
 --[[
     ========================================================
-    🛠️ NGPHU HUB - V7 (FIX SYNTAX - CHẠY ĐƯỢC)
+    🛠️ NGPHU HUB V8 - FULL MAP ESP + CAMERA LOCK 650-750
     ========================================================
-    - Giữ nguyên bản gốc đang chạy được
-    - Thêm: ESP vô hạn (BoxScale 2x)
-    - Thêm: Camera Lock 650-750
-    - Thêm: Auto Equip Acces + Auto Enhance
+    - ESP full map chuẩn (BoxScale 2x, bỏ clamp, tràn màn hình)
+    - CAMERA LOCK: tự khóa camera vào địch gần nhất Lv 650-750
+    - Tên menu hiển thị phiên bản V8
+    - Giữ nguyên bản gốc: Mobile Aim + TP Sea 1 + No Cooldown
     ========================================================
 ]]
 
@@ -18,6 +18,11 @@ local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local Camera      = Workspace.CurrentCamera
 
+local VERSION = "V8"
+
+-- ========================================================
+-- CONFIG
+-- ========================================================
 local Config = {
     ESPEnabled      = true,
     BoxEnabled      = true,
@@ -36,17 +41,16 @@ local Config = {
     AimbotFOV        = 360,
     AimbotRange      = 2500,
 
+    -- 🔥 CAMERA LOCK
     CameraLockEnabled = true,
     CameraLockMinLvl  = 650,
     CameraLockMaxLvl  = 750,
-    CameraLockRange   = 3000,
+    CameraLockRange   = 5000,
 
-    AutoEquipAccessories = true,
-    AutoEnhance          = true,
+    -- 🔥 ESP FULL MAP
+    ESP_BoxScale = 2.0,
 
     NoCooldownEnabled = false,
-
-    ESP_BoxScale = 2.0,
 
     ColorBox      = Color3.fromRGB(255, 60, 60),
     ColorAlly     = Color3.fromRGB(70, 255, 160),
@@ -58,6 +62,9 @@ local Config = {
     IslandsFolder = "Islands",
 }
 
+-- ========================================================
+-- OVERLAY ESP
+-- ========================================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "NGPHUHUB_Overlay"
 ScreenGui.ResetOnSpawn = false
@@ -94,6 +101,9 @@ local function updateFOVCircle()
     fovCircle.Visible = true
 end
 
+-- ========================================================
+-- HELPERS
+-- ========================================================
 local function getRoot(player)
     local char = player.Character
     if not char then return nil end
@@ -192,6 +202,9 @@ local function getLevel(player)
     return 0
 end
 
+-- ========================================================
+-- ESP BOX (FULL MAP CHUẨN - KHÔNG CLAMP)
+-- ========================================================
 local BODY_PARTS = {
     "Head", "Torso", "UpperTorso", "LowerTorso",
     "Left Arm", "Right Arm", "Left Leg", "Right Leg",
@@ -257,7 +270,6 @@ local function projectBodyBox(char)
     local corners = getBodyCorners(char)
     if not corners then return nil end
 
-    local vp = Camera.ViewportSize
     local minX, minY = math.huge, math.huge
     local maxX, maxY = -math.huge, -math.huge
     local anyFront = false
@@ -275,6 +287,7 @@ local function projectBodyBox(char)
 
     if not anyFront then return nil end
 
+    -- 🔥 FULL MAP: scale 2x và KHÔNG clamp -> box tràn màn hình
     local rawW = maxX - minX
     local rawH = maxY - minY
     local cx = (minX + maxX) / 2
@@ -291,6 +304,9 @@ local function projectBodyBox(char)
     return minX, minY, maxX, maxY
 end
 
+-- ========================================================
+-- SKELETON
+-- ========================================================
 local function getSkeletonPairs(char)
     local list = {}
     local function add(a, b)
@@ -344,6 +360,9 @@ local function isInFOV(targetPos)
     return angleDeg <= Config.AimbotFOV / 2
 end
 
+-- ========================================================
+-- ISLAND NAME
+-- ========================================================
 local function getIslandName(player)
     if not Config.ShowIsland then return "" end
     local root = getRoot(player)
@@ -378,6 +397,9 @@ local function getIslandName(player)
     return ""
 end
 
+-- ========================================================
+-- ESP OBJECTS
+-- ========================================================
 local ESPObjects = {}
 
 local function createESP(player)
@@ -451,6 +473,9 @@ local function removeESP(player)
     ESPObjects[player] = nil
 end
 
+-- ========================================================
+-- RENDER LOOP ESP
+-- ========================================================
 RunService.RenderStepped:Connect(function()
     updateFOVCircle()
     local vp = Camera.ViewportSize
@@ -565,6 +590,9 @@ end)
 
 Players.PlayerRemoving:Connect(removeESP)
 
+-- ========================================================
+-- AIMBOT 360°
+-- ========================================================
 local function findBestTarget360()
     local best, bestDist = nil, math.huge
     local myRoot = getRoot(LocalPlayer)
@@ -637,6 +665,9 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+-- ========================================================
+-- 🔥 CAMERA LOCK 650-750
+-- ========================================================
 local function findClosestTargetForCamera()
     local best, bestDist = nil, math.huge
     local myRoot = getRoot(LocalPlayer)
@@ -672,70 +703,9 @@ RunService.RenderStepped:Connect(function()
     Camera.CFrame = Camera.CFrame:Lerp(lookAt, 0.25)
 end)
 
-local function invokeCommF(cmd, ...)
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-        local commF = remotes and remotes:FindFirstChild("CommF_")
-        if commF then commF:InvokeServer(cmd, ...) end
-    end)
-end
-
-local function autoEquipAccessories()
-    if not Config.AutoEquipAccessories then return end
-    local accesCmds = {
-        "Equip Accessory","EquipAccessory","EquipAura",
-        "EquipRace","EquipRaceV4","EquipFruit",
-    }
-    for _, cmd in ipairs(accesCmds) do
-        pcall(function() invokeCommF(cmd) end)
-    end
-    local backpack = LocalPlayer:FindFirstChild("Backpack")
-    local char = LocalPlayer.Character
-    if backpack and char then
-        for _, item in ipairs(backpack:GetChildren()) do
-            if item:IsA("Tool") then
-                local name = item.Name:lower()
-                if name:find("accessor") or name:find("hat") or name:find("cape")
-                or name:find("collar") or name:find("mask") or name:find("flame")
-                or name:find("charm") or name:find("armor") or name:find("wing") then
-                    pcall(function()
-                        local hum = char:FindFirstChildOfClass("Humanoid")
-                        if hum then hum:EquipTool(item) end
-                    end)
-                end
-            end
-        end
-    end
-end
-
-local function autoEnhance()
-    if not Config.AutoEnhance then return end
-    local enhanceCmds = {
-        "Enhance","EnhanceWeapon","EnhanceFruit","EnhanceAura",
-        "Upgrade","UpgradeWeapon","UpgradeFruit","UpgradeAura",
-        "AwakenFruit","Awaken","ActivateAura","ActivateRace",
-        "ActivateRaceV4","ActivateHaki","ActivateBusoshoku","ActivateKenbunshoku",
-    }
-    for _, cmd in ipairs(enhanceCmds) do
-        pcall(function() invokeCommF(cmd) end)
-    end
-end
-
-task.spawn(function()
-    task.wait(2)
-    autoEquipAccessories()
-    task.wait(1)
-    autoEnhance()
-    print("[NGPHU HUB] ✅ Auto Equip + Enhance hoàn tất")
-end)
-
-LocalPlayer.CharacterAdded:Connect(function()
-    task.wait(3)
-    autoEquipAccessories()
-    task.wait(1)
-    autoEnhance()
-end)
-
+-- ========================================================
+-- HOOK __namecall
+-- ========================================================
 pcall(function()
     local oldNamecall
     oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
@@ -839,6 +809,9 @@ local function hookGuiButtons()
 end
 hookGuiButtons()
 
+-- ========================================================
+-- NO COOLDOWN
+-- ========================================================
 local noCooldownConns = {}
 local function clearNoCooldown()
     for _, conn in ipairs(noCooldownConns) do
@@ -916,6 +889,9 @@ end)
 
 hookAllTools()
 
+-- ========================================================
+-- TELEPORT DATA
+-- ========================================================
 local Sea1Islands = {
     ["Pirate Starter Island"] = CFrame.new(979.8, 16.5, 1429.0),
     ["Marine Starter Island"] = CFrame.new(-2566.4, 6.9, 2045.3),
@@ -983,8 +959,11 @@ local function invokeSea(remoteName)
     end)
 end
 
+-- ========================================================
+-- GUI MENU CHÍNH
+-- ========================================================
 local MenuGui = Instance.new("ScreenGui")
-MenuGui.Name = "NGPHU_HUB_Menu"
+MenuGui.Name = "NGPHU_HUB_Menu_" .. VERSION
 MenuGui.ResetOnSpawn = false
 MenuGui.IgnoreGuiInset = false
 MenuGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -1073,7 +1052,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -50, 1, 0)
 Title.Position = UDim2.new(0, 14, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "NGPHU HUB V7"
+Title.Text = "NGPHU HUB " .. VERSION
 Title.TextColor3 = Color3.fromRGB(255, 80, 80)
 Title.TextSize = 15
 Title.Font = Enum.Font.GothamBold
@@ -1145,6 +1124,9 @@ local function addButton(label, color, callback)
     return btn
 end
 
+-- ========================================================
+-- TPMenu
+-- ========================================================
 local TPMenu = Instance.new("Frame")
 TPMenu.AnchorPoint = Vector2.new(0.5, 0.5)
 TPMenu.Position = UDim2.new(0.5, 0, 0.5, 0)
@@ -1164,7 +1146,7 @@ local TPHeader = Instance.new("TextLabel")
 TPHeader.Size = UDim2.new(1, 0, 0, 36)
 TPHeader.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 TPHeader.BorderSizePixel = 0
-TPHeader.Text = "🏝️ DANH SÁCH ĐẢO (KÉO CUỘN)"
+TPHeader.Text = "🏝️ DANH SÁCH ĐẢO " .. VERSION .. " (KÉO CUỘN)"
 TPHeader.TextColor3 = Color3.fromRGB(70, 180, 255)
 TPHeader.TextSize = 13
 TPHeader.Font = Enum.Font.GothamBold
@@ -1298,8 +1280,11 @@ end
 TPCloseBtn.MouseButton1Click:Connect(function() TPMenu.Visible = false end)
 buildTPList()
 
+-- ========================================================
+-- TOGGLES & BUTTONS
+-- ========================================================
 addToggle("📦 ESP",             Config.ESPEnabled,      function(v) Config.ESPEnabled = v end)
-addToggle("🧊 Box ESP (∞)",     Config.BoxEnabled,      function(v) Config.BoxEnabled = v end)
+addToggle("🧊 Box ESP (FULL MAP ∞)", Config.BoxEnabled, function(v) Config.BoxEnabled = v end)
 addToggle("🦴 Skeleton",        Config.SkeletonEnabled, function(v) Config.SkeletonEnabled = v end)
 addToggle("📏 Snapline",        Config.LineEnabled,     function(v) Config.LineEnabled = v end)
 addToggle("🏷️ Level + Đảo",     Config.ShowLevel,       function(v) Config.ShowLevel = v end)
@@ -1307,18 +1292,13 @@ addToggle("🔢 Lọc theo Level",   Config.LevelFilter,     function(v) Config.
 addToggle("⭕ FOV Circle",       Config.ShowFOVCircle,   function(v) Config.ShowFOVCircle = v end)
 addToggle("🎯 Silent Aim (Touch/E/Z/X/C/V/F)", Config.SilentAimEnabled, function(v) Config.SilentAimEnabled = v end)
 addToggle("🤖 AUTO AIM 360°",   Config.AutoAim360,      function(v) Config.AutoAim360 = v end)
-addToggle("📷 CAMERA LOCK (650-750)", Config.CameraLockEnabled, function(v) Config.CameraLockEnabled = v end)
+addToggle("📷 CAMERA LOCK (650-750)", Config.CameraLockEnabled, function(v)
+    Config.CameraLockEnabled = v
+    print("[NGPHU HUB] CameraLock 650-750:", v and "BẬT" or "TẮT")
+end)
 addToggle("⚡ KHÔNG HỒI CHIÊU (VŨ KHÍ + TRÁI)", Config.NoCooldownEnabled, function(v)
     Config.NoCooldownEnabled = v
     if v then hookAllTools() else clearNoCooldown() end
-end)
-addToggle("🧢 AUTO EQUIP ACCES", Config.AutoEquipAccessories, function(v)
-    Config.AutoEquipAccessories = v
-    if v then autoEquipAccessories() end
-end)
-addToggle("🔥 AUTO ENHANCE",    Config.AutoEnhance,     function(v)
-    Config.AutoEnhance = v
-    if v then autoEnhance() end
 end)
 
 addButton("⚡ BẮN SILENT AIM (MOBILE)", Color3.fromRGB(255, 140, 0), function()
@@ -1334,7 +1314,7 @@ end)
 local HintLbl = Instance.new("TextLabel")
 HintLbl.Size = UDim2.new(1, -8, 0, 66)
 HintLbl.BackgroundTransparency = 1
-HintLbl.Text = "💡 ESP BOX ∞ (scale 2x).\n📷 Camera Lock: tự khóa camera vào địch gần nhất Lv 650-750.\n🧢 Auto Acces + 🔥 Auto Enhance chạy khi bật script."
+HintLbl.Text = "💡 ESP BOX FULL MAP ∞ (scale 2x, không clamp).\n📷 CAMERA LOCK: tự khóa camera vào địch gần nhất Lv 650-750.\n🏝️ Bấm TELEPORT để mở danh sách đảo giữa màn hình."
 HintLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
 HintLbl.TextSize = 11
 HintLbl.Font = Enum.Font.Gotham
@@ -1342,6 +1322,9 @@ HintLbl.TextWrapped = true
 HintLbl.TextXAlignment = Enum.TextXAlignment.Left
 HintLbl.Parent = Scroll
 
+-- ========================================================
+-- DRAG
+-- ========================================================
 local function makeDrag(handle, target)
     local dragging, startPos, startTarget = false, nil, nil
     handle.InputBegan:Connect(function(input)
@@ -1435,4 +1418,4 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("✅ NGPHU HUB V7 đã load thành công! ESP ∞ + CameraLock + Auto Equip/Enhance")
+print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP FULL MAP ∞ + Camera Lock 650-750")
