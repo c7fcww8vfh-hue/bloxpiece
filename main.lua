@@ -1,12 +1,11 @@
 --[[
     ========================================================
-    🛠️ NGPHU HUB V9 - ESP LIFT 1.5x + AIM VÀO BOX + CAMERA LOCK TOGGLE
+    🛠️ NGPHU HUB V8 - FULL MAP ESP + CAMERA LOCK 650-750
     ========================================================
-    - ESP dịch lên 1.5x chiều cao nhân vật (khớp đỉnh đầu)
-    - Aimbot aim NGAY VÀO TÂM BOX ESP
-    - Nút hotkey ⚡ đổi thành nút bật/tắt CAMERA LOCK (650-750)
-    - FOV Circle chỉnh được kích cỡ (-30° / +30°)
-    - Tên menu hiển thị phiên bản V9
+    - ESP full map chuẩn (BoxScale 2x, bỏ clamp, tràn màn hình)
+    - CAMERA LOCK: tự khóa camera vào địch gần nhất Lv 650-750
+    - Tên menu hiển thị phiên bản V8
+    - Giữ nguyên bản gốc: Mobile Aim + TP Sea 1 + No Cooldown
     ========================================================
 ]]
 
@@ -19,7 +18,7 @@ local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local Camera      = Workspace.CurrentCamera
 
-local VERSION = "V9"
+local VERSION = "V8"
 
 -- ========================================================
 -- CONFIG
@@ -48,9 +47,8 @@ local Config = {
     CameraLockMaxLvl  = 750,
     CameraLockRange   = 5000,
 
-    -- 🔥 ESP
-    ESP_BoxScale  = 2.0,   -- scale box 2x
-    ESP_LiftScale = 1.5,   -- 🔥 DỊCH LÊN 1.5x CHIỀU CAO
+    -- 🔥 ESP FULL MAP
+    ESP_BoxScale = 2.0,
 
     NoCooldownEnabled = false,
 
@@ -205,7 +203,7 @@ local function getLevel(player)
 end
 
 -- ========================================================
--- ESP BOX (LIFT 1.5x + SCALE 2x + KHÔNG CLAMP)
+-- ESP BOX (FULL MAP CHUẨN - KHÔNG CLAMP)
 -- ========================================================
 local BODY_PARTS = {
     "Head", "Torso", "UpperTorso", "LowerTorso",
@@ -289,12 +287,12 @@ local function projectBodyBox(char)
 
     if not anyFront then return nil end
 
+    -- 🔥 FULL MAP: scale 2x và KHÔNG clamp -> box tràn màn hình
     local rawW = maxX - minX
     local rawH = maxY - minY
     local cx = (minX + maxX) / 2
     local cy = (minY + maxY) / 2
 
-    -- Scale box 2x
     local newW = rawW * Config.ESP_BoxScale
     local newH = rawH * Config.ESP_BoxScale
     minX = cx - newW / 2
@@ -302,27 +300,8 @@ local function projectBodyBox(char)
     minY = cy - newH / 2
     maxY = cy + newH / 2
 
-    -- 🔥 LIFT 1.5x chiều cao nhân vật
-    local lift = rawH * Config.ESP_LiftScale
-    minY = minY - lift
-    maxY = maxY - lift
-
     if maxX - minX < 2 or maxY - minY < 2 then return nil end
     return minX, minY, maxX, maxY
-end
-
--- 🔥 Lấy TÂM BOX ESP làm điểm aim (thay vì aim vào thân)
-local function getESPCenter(player)
-    local char = player.Character
-    if not char then return nil end
-    local minX, minY, maxX, maxY = projectBodyBox(char)
-    if not minX then return nil end
-    local boxCX = (minX + maxX) / 2
-    local boxCY = (minY + maxY) / 2
-    -- Chuyển 2D screen center -> 3D world position (điểm gần camera nhất trong vùng đó)
-    local ray = Camera:ViewportPointToRay(boxCX, boxCY)
-    local aimDepth = (getAimPoint(player) - Camera.CFrame.Position).Magnitude
-    return ray.Origin + ray.Direction * aimDepth
 end
 
 -- ========================================================
@@ -612,7 +591,7 @@ end)
 Players.PlayerRemoving:Connect(removeESP)
 
 -- ========================================================
--- AIMBOT 360° (AIM VÀO TÂM BOX ESP)
+-- AIMBOT 360°
 -- ========================================================
 local function findBestTarget360()
     local best, bestDist = nil, math.huge
@@ -623,7 +602,7 @@ local function findBestTarget360()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            local aimPt = getESPCenter(p) or getAimPoint(p)
+            local aimPt = getAimPoint(p)
             if hum and hum.Health > 0 and aimPt then
                 local lvl = getLevel(p)
                 local passFilter = true
@@ -652,7 +631,7 @@ end
 local function snapAimToTarget(target)
     if not target then return nil end
     local myRoot = getRoot(LocalPlayer)
-    local aimPt = getESPCenter(target) or getAimPoint(target)
+    local aimPt = getAimPoint(target)
     if not myRoot or not aimPt then return nil end
 
     local savedCam = Camera.CFrame
@@ -671,7 +650,7 @@ local function silentAimFire()
     end
     local aimPt = snapAimToTarget(target)
     if aimPt then
-        print(string.format("[NGPHU HUB ✅ AIM BOX] %s | Lv.%d | %.1f studs",
+        print(string.format("[NGPHU HUB ✅ AIM] %s | Lv.%d | %.1f studs",
             target.Name, getLevel(target),
             (aimPt - getRoot(LocalPlayer).Position).Magnitude))
     end
@@ -697,7 +676,7 @@ local function findClosestTargetForCamera()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
-            local aimPt = getESPCenter(p) or getAimPoint(p)
+            local aimPt = getAimPoint(p)
             if hum and hum.Health > 0 and aimPt then
                 local lvl = getLevel(p)
                 if lvl >= Config.CameraLockMinLvl and lvl <= Config.CameraLockMaxLvl then
@@ -717,7 +696,7 @@ RunService.RenderStepped:Connect(function()
     if not LocalPlayer.Character then return end
     local target = findClosestTargetForCamera()
     if not target then return end
-    local aimPt = getESPCenter(target) or getAimPoint(target)
+    local aimPt = getAimPoint(target)
     if not aimPt then return end
     local camPos = Camera.CFrame.Position
     local lookAt = CFrame.lookAt(camPos, aimPt)
@@ -1005,42 +984,46 @@ local OpenStroke = Instance.new("UIStroke", OpenBtn)
 OpenStroke.Color = Color3.fromRGB(255, 50, 50)
 OpenStroke.Thickness = 2
 
--- 🔥 NÚT HOTKEY CŨ (🎯 AIM) ĐỔI THÀNH NÚT BẬT/TẮT CAMERA LOCK
-local CamLockBtn = Instance.new("TextButton")
-CamLockBtn.Size = UDim2.new(0, 62, 0, 62)
-CamLockBtn.Position = UDim2.new(0, 80, 0, 160)
-CamLockBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 100)
-CamLockBtn.Text = "📷\nLOCK"
-CamLockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CamLockBtn.TextSize = 13
-CamLockBtn.Font = Enum.Font.GothamBold
-CamLockBtn.AutoButtonColor = false
-CamLockBtn.Active = true
-CamLockBtn.Parent = MenuGui
-Instance.new("UICorner", CamLockBtn).CornerRadius = UDim.new(1, 0)
-local CamLockStroke = Instance.new("UIStroke", CamLockBtn)
-CamLockStroke.Color = Color3.fromRGB(255, 255, 255)
-CamLockStroke.Thickness = 2
+local AimBtn = Instance.new("TextButton")
+AimBtn.Size = UDim2.new(0, 62, 0, 62)
+AimBtn.Position = UDim2.new(0, 80, 0, 160)
+AimBtn.BackgroundColor3 = Color3.fromRGB(255, 90, 0)
+AimBtn.Text = "🎯\nAIM"
+AimBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AimBtn.TextSize = 14
+AimBtn.Font = Enum.Font.GothamBold
+AimBtn.AutoButtonColor = false
+AimBtn.Active = true
+AimBtn.Parent = MenuGui
+Instance.new("UICorner", AimBtn).CornerRadius = UDim.new(1, 0)
+local AimStroke = Instance.new("UIStroke", AimBtn)
+AimStroke.Color = Color3.fromRGB(255, 255, 255)
+AimStroke.Thickness = 2
 
-local function updateCamLockBtn()
-    if Config.CameraLockEnabled then
-        CamLockBtn.BackgroundColor3 = Color3.fromRGB(0, 170, 100)
-        CamLockBtn.Text = "📷\nLOCK"
-        CamLockStroke.Color = Color3.fromRGB(255, 255, 255)
-    else
-        CamLockBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
-        CamLockBtn.Text = "📷\nOFF"
-        CamLockStroke.Color = Color3.fromRGB(120, 120, 120)
+local function mobileAimAndAttack()
+    local target = findBestTarget360()
+    if target then
+        snapAimToTarget(target)
+        print("[NGPHU HUB 🎯 MOBILE AIM] -> " .. target.Name)
+    end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if tool then
+        pcall(function() tool:Activate() end)
+    end
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    if remotes then
+        local commF = remotes:FindFirstChild("CommF_")
+        if commF then pcall(function() commF:InvokeServer("Attack") end) end
+        local commE = remotes:FindFirstChild("CommE_")
+        if commE then pcall(function() commE:FireServer("Attack") end) end
     end
 end
-updateCamLockBtn()
 
-CamLockBtn.InputBegan:Connect(function(input)
+AimBtn.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Touch
     or input.UserInputType == Enum.UserInputType.MouseButton1 then
-        Config.CameraLockEnabled = not Config.CameraLockEnabled
-        updateCamLockBtn()
-        print("[NGPHU HUB] CameraLock:", Config.CameraLockEnabled and "BẬT" or "TẮT")
+        mobileAimAndAttack()
     end
 end)
 
@@ -1311,7 +1294,6 @@ addToggle("🎯 Silent Aim (Touch/E/Z/X/C/V/F)", Config.SilentAimEnabled, functi
 addToggle("🤖 AUTO AIM 360°",   Config.AutoAim360,      function(v) Config.AutoAim360 = v end)
 addToggle("📷 CAMERA LOCK (650-750)", Config.CameraLockEnabled, function(v)
     Config.CameraLockEnabled = v
-    updateCamLockBtn()
     print("[NGPHU HUB] CameraLock 650-750:", v and "BẬT" or "TẮT")
 end)
 addToggle("⚡ KHÔNG HỒI CHIÊU (VŨ KHÍ + TRÁI)", Config.NoCooldownEnabled, function(v)
@@ -1319,7 +1301,9 @@ addToggle("⚡ KHÔNG HỒI CHIÊU (VŨ KHÍ + TRÁI)", Config.NoCooldownEnabled
     if v then hookAllTools() else clearNoCooldown() end
 end)
 
--- 🔥 BỎ NÚT "⚡ BẮN SILENT AIM (MOBILE)" — đã thay bằng CamLockBtn
+addButton("⚡ BẮN SILENT AIM (MOBILE)", Color3.fromRGB(255, 140, 0), function()
+    silentAimFire()
+end)
 
 addButton("🏝️ TELEPORT FULL ĐẢO (MỞ LIST)", Color3.fromRGB(70, 120, 200), function()
     buildTPList()
@@ -1327,62 +1311,10 @@ addButton("🏝️ TELEPORT FULL ĐẢO (MỞ LIST)", Color3.fromRGB(70, 120, 20
     print("[NGPHU HUB] Mở menu Teleport")
 end)
 
--- 🔥 CHỈNH KÍCH CỠ VÒNG AIM (FOV)
-local FOVLabel = Instance.new("TextLabel")
-FOVLabel.Size = UDim2.new(1, -8, 0, 22)
-FOVLabel.BackgroundTransparency = 1
-FOVLabel.Text = "FOV AIM: " .. Config.AimbotFOV .. "°"
-FOVLabel.TextColor3 = Color3.fromRGB(255, 200, 80)
-FOVLabel.TextSize = 12
-FOVLabel.Font = Enum.Font.GothamBold
-FOVLabel.Parent = Scroll
-
-local function updateFOVLabel()
-    FOVLabel.Text = "FOV AIM: " .. Config.AimbotFOV .. "°"
-end
-
-local FOVRow = Instance.new("Frame")
-FOVRow.Size = UDim2.new(1, -8, 0, 32)
-FOVRow.BackgroundTransparency = 1
-FOVRow.Parent = Scroll
-
-local FOVMinus = Instance.new("TextButton")
-FOVMinus.Size = UDim2.new(0.5, -4, 1, 0)
-FOVMinus.Position = UDim2.new(0, 0, 0, 0)
-FOVMinus.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
-FOVMinus.Text = "−30°"
-FOVMinus.TextColor3 = Color3.fromRGB(255, 255, 255)
-FOVMinus.TextSize = 13
-FOVMinus.Font = Enum.Font.GothamBold
-FOVMinus.AutoButtonColor = false
-FOVMinus.Parent = FOVRow
-Instance.new("UICorner", FOVMinus).CornerRadius = UDim.new(0, 8)
-
-local FOVPlus = Instance.new("TextButton")
-FOVPlus.Size = UDim2.new(0.5, -4, 1, 0)
-FOVPlus.Position = UDim2.new(0.5, 4, 0, 0)
-FOVPlus.BackgroundColor3 = Color3.fromRGB(0, 170, 100)
-FOVPlus.Text = "+30°"
-FOVPlus.TextColor3 = Color3.fromRGB(255, 255, 255)
-FOVPlus.TextSize = 13
-FOVPlus.Font = Enum.Font.GothamBold
-FOVPlus.AutoButtonColor = false
-FOVPlus.Parent = FOVRow
-Instance.new("UICorner", FOVPlus).CornerRadius = UDim.new(0, 8)
-
-FOVMinus.MouseButton1Click:Connect(function()
-    Config.AimbotFOV = math.clamp(Config.AimbotFOV - 30, 10, 360)
-    updateFOVLabel()
-end)
-FOVPlus.MouseButton1Click:Connect(function()
-    Config.AimbotFOV = math.clamp(Config.AimbotFOV + 30, 10, 360)
-    updateFOVLabel()
-end)
-
 local HintLbl = Instance.new("TextLabel")
 HintLbl.Size = UDim2.new(1, -8, 0, 66)
 HintLbl.BackgroundTransparency = 1
-HintLbl.Text = "💡 ESP dịch lên 1.5x, aim vào TÂM BOX ESP.\n📷 Nút LOCK nổi = bật/tắt Camera Lock 650-750.\n⭕ Chỉnh kích cỡ vòng AIM ở nút −30° / +30°."
+HintLbl.Text = "💡 ESP BOX FULL MAP ∞ (scale 2x, không clamp).\n📷 CAMERA LOCK: tự khóa camera vào địch gần nhất Lv 650-750.\n🏝️ Bấm TELEPORT để mở danh sách đảo giữa màn hình."
 HintLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
 HintLbl.TextSize = 11
 HintLbl.Font = Enum.Font.Gotham
@@ -1456,25 +1388,24 @@ OpenBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Drag CamLockBtn
-local camDrag, camStartPos, camStartTarget = false, nil, nil
-CamLockBtn.InputBegan:Connect(function(input)
+local aimDrag, aimStartPos, aimStartTarget = false, nil, nil
+AimBtn.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
     or input.UserInputType == Enum.UserInputType.Touch then
-        camDrag = true; camStartPos = input.Position; camStartTarget = CamLockBtn.Position
+        aimDrag = true; aimStartPos = input.Position; aimStartTarget = AimBtn.Position
     end
 end)
 UserInputService.InputChanged:Connect(function(input)
-    if camDrag and (input.UserInputType == Enum.UserInputType.MouseMovement
+    if aimDrag and (input.UserInputType == Enum.UserInputType.MouseMovement
     or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - camStartPos
-        CamLockBtn.Position = UDim2.new(camStartTarget.X.Scale, camStartTarget.X.Offset + d.X,
-            camStartTarget.Y.Scale, camStartTarget.Y.Offset + d.Y)
+        local d = input.Position - aimStartPos
+        AimBtn.Position = UDim2.new(aimStartTarget.X.Scale, aimStartTarget.X.Offset + d.X,
+            aimStartTarget.Y.Scale, aimStartTarget.Y.Offset + d.Y)
     end
 end)
 UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then camDrag = false end
+    or input.UserInputType == Enum.UserInputType.Touch then aimDrag = false end
 end)
 
 MinBtn.MouseButton1Click:Connect(function() Menu.Visible = false end)
@@ -1487,4 +1418,4 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP lift 1.5x + Aim vào BOX + Camera Lock n
+print("✅ NGPHU HUB " .. VERSION .. " đã load! ESP FULL MAP ∞ + Camera Lock 650-750")
